@@ -86,7 +86,7 @@ public partial class App : Application
     {
         // Core services (zero WPF/Windows dependency)
         services.AddSingleton<IWidthPolicy, UniformWidthPolicy>();
-        services.AddSingleton<IShapeGeneratorRegistry, ShapeGeneratorRegistry>();
+        services.AddSingleton<IShapeGeneratorRegistry>(_ => new ShapeGeneratorRegistry());
         services.AddSingleton<IDocumentSerializer, JsonDocumentSerializer>();
         services.AddSingleton<IBoardSessionService>(_ => new BoardSessionService());
 

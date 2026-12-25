@@ -4,15 +4,21 @@ public sealed class BoardPage
 {
     private readonly List<StrokeData> _strokes;
 
-    public BoardPage(Guid id, BoardBackground background = BoardBackground.White, IEnumerable<StrokeData>? strokes = null)
+    public BoardPage(
+        Guid id,
+        BoardBackground background = BoardBackground.White,
+        IEnumerable<StrokeData>? strokes = null,
+        BoardPaperPattern paperPattern = BoardPaperPattern.None)
     {
         Id = id == Guid.Empty ? Guid.NewGuid() : id;
         Background = background;
+        PaperPattern = paperPattern;
         _strokes = strokes is null ? [] : [.. strokes];
     }
 
     public Guid Id { get; }
     public BoardBackground Background { get; set; }
+    public BoardPaperPattern PaperPattern { get; set; }
     public IReadOnlyList<StrokeData> Strokes => _strokes;
 
     public void AddStroke(StrokeData stroke)

@@ -4,21 +4,37 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using InkFlow.App.Services;
 using InkFlow.Core.Models;
+using InkFlow.Core.Preferences;
 using InkFlow.Core.Services;
 using InkFlow.Core.Shapes;
+using InkFlow.Core.Stamps;
 using InkFlow.Platform.Displays;
 
 namespace InkFlow.App.ViewModels;
 
 public sealed record ColorPresetItem(string Name, ColorRgba Color, string Hex);
 
-public sealed record ShapeOptionItem(ShapeKind Kind, string Label);
+public sealed record ShapeOptionItem(ShapeKind Kind, string Label, string ShortHint);
 
 public sealed record DisplayOptionItem(
     DisplayInfo Info,
     int Index,
     string ShortLabel,
     string DetailLabel);
+
+public sealed record PageSummaryItem(
+    int Index,
+    string Title,
+    string Detail,
+    bool IsCurrent);
+
+public enum PinnedPanelKind
+{
+    Pen,
+    Highlighter,
+    Shape,
+    Eraser
+}
 
 public sealed partial class MainViewModel : ObservableObject
 {
@@ -28,21 +44,28 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IDocumentSerializer _documentSerializer;
     private readonly IDisplayService _displayService;
     private readonly IFileDialogService _fileDialogService;
+    private readonly ICustomStampRepository _stampRepository;
+    private readonly IUserPreferencesService _preferencesService;
 
     private string? _lastSavedFilePath;
+    private bool _isLoadingPreferences;
 
     public MainViewModel(
         IBoardSessionService whiteboardSession,
         IShapeGeneratorRegistry shapeRegistry,
         IDocumentSerializer documentSerializer,
         IDisplayService displayService,
-        IFileDialogService fileDialogService)
+        IFileDialogService fileDialogService,
+        ICustomStampRepository stampRepository,
+        IUserPreferencesService preferencesService)
     {
         _whiteboardSession = whiteboardSession ?? throw new ArgumentNullException(nameof(whiteboardSession));
         _shapeRegistry = shapeRegistry ?? throw new ArgumentNullException(nameof(shapeRegistry));
         _documentSerializer = documentSerializer ?? throw new ArgumentNullException(nameof(documentSerializer));
         _displayService = displayService ?? throw new ArgumentNullException(nameof(displayService));
         _fileDialogService = fileDialogService ?? throw new ArgumentNullException(nameof(fileDialogService));
+        _stampRepository = stampRepository ?? throw new ArgumentNullException(nameof(stampRepository));
+        _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
 
         var annotationDoc = new InkDocument(
             [new BoardPage(Guid.NewGuid(), BoardBackground.Transparent)],
@@ -57,25 +80,36 @@ public sealed partial class MainViewModel : ObservableObject
 
         ColorPresets =
         [
+            new ColorPresetItem("深黑", ColorRgba.Black, "#141414"),
             new ColorPresetItem("红", ColorRgba.Red, "#DC2626"),
-            new ColorPresetItem("黑", ColorRgba.Black, "#141414"),
             new ColorPresetItem("蓝", ColorRgba.Blue, "#2563EB"),
             new ColorPresetItem("绿", ColorRgba.Green, "#16A34A"),
-            new ColorPresetItem("白", ColorRgba.White, "#FAFAFA"),
+            new ColorPresetItem("橙", ColorRgba.Orange, "#EA580C"),
             new ColorPresetItem("黄", ColorRgba.Yellow, "#FACC15"),
-            new ColorPresetItem("橙", ColorRgba.Orange, "#EA580C")
+            new ColorPresetItem("白", ColorRgba.White, "#FAFAFA")
         ];
 
         ShapeOptions =
         [
-            new ShapeOptionItem(ShapeKind.Line, "直线 / 横线"),
-            new ShapeOptionItem(ShapeKind.DashedLine, "虚线"),
-            new ShapeOptionItem(ShapeKind.Arrow, "箭头"),
-            new ShapeOptionItem(ShapeKind.Rectangle, "矩形"),
-            new ShapeOptionItem(ShapeKind.Ellipse, "椭圆 / 圆")
+            new ShapeOptionItem(ShapeKind.Line, "直线 / 横线", "基础线段"),
+            new ShapeOptionItem(ShapeKind.DashedLine, "虚线", "法线 / 辅助线"),
+            new ShapeOptionItem(ShapeKind.Arrow, "实线箭头", "力的图示 / 光线"),
+            new ShapeOptionItem(ShapeKind.DashedArrow, "虚线箭头", "虚像延长线"),
+            new ShapeOptionItem(ShapeKind.DoubleArrow, "双向箭头", "标注长度距离"),
+            new ShapeOptionItem(ShapeKind.Rectangle, "矩形", "滑块 / 木块"),
+            new ShapeOptionItem(ShapeKind.RightTriangle, "直角三角形", "物理斜面"),
+            new ShapeOptionItem(ShapeKind.CircleFromCenter, "圆 (圆心→圆周)", "滑轮 / 小球"),
+            new ShapeOptionItem(ShapeKind.Ellipse, "椭圆", "自由椭圆"),
+            new ShapeOptionItem(ShapeKind.FirstQuadrantAxes, "第一象限坐标", "v-t / I-U 图像"),
+            new ShapeOptionItem(ShapeKind.CoordinatePlane, "四象限坐标系", "平面直角坐标")
         ];
 
         Displays = [];
+        CustomStamps = [];
+        PageSummaries = [];
+
+        LoadPreferences();
+        ReloadStamps();
         RefreshDisplays(preferNonPrimaryOnFirstLoad: false);
         SyncSessionProperties();
     }
@@ -83,17 +117,21 @@ public sealed partial class MainViewModel : ObservableObject
     public IReadOnlyList<ColorPresetItem> ColorPresets { get; }
     public IReadOnlyList<ShapeOptionItem> ShapeOptions { get; }
     public ObservableCollection<DisplayOptionItem> Displays { get; }
+    public ObservableCollection<CustomStamp> CustomStamps { get; }
+    public ObservableCollection<PageSummaryItem> PageSummaries { get; }
 
     public IBoardSessionService ActiveSession =>
         CanvasMode == CanvasMode.Whiteboard ? _whiteboardSession : _annotationSession;
 
     public IShapeGeneratorRegistry ShapeRegistry => _shapeRegistry;
+    public ICustomStampRepository StampRepository => _stampRepository;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsWhiteboardMode))]
     [NotifyPropertyChangedFor(nameof(IsDesktopAnnotationMode))]
     [NotifyPropertyChangedFor(nameof(IsClickThroughActive))]
     [NotifyPropertyChangedFor(nameof(ActiveBackground))]
+    [NotifyPropertyChangedFor(nameof(ActivePaperPattern))]
     private CanvasMode _canvasMode = CanvasMode.DesktopAnnotation;
 
     [ObservableProperty]
@@ -102,6 +140,8 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsHighlighterTool))]
     [NotifyPropertyChangedFor(nameof(IsEraserTool))]
     [NotifyPropertyChangedFor(nameof(IsShapeTool))]
+    [NotifyPropertyChangedFor(nameof(IsSelectTool))]
+    [NotifyPropertyChangedFor(nameof(IsPanTool))]
     [NotifyPropertyChangedFor(nameof(IsClickThroughActive))]
     private ToolKind _activeTool = ToolKind.Pen;
 
@@ -109,7 +149,10 @@ public sealed partial class MainViewModel : ObservableObject
     private ShapeKind _activeShapeKind = ShapeKind.Line;
 
     [ObservableProperty]
-    private ColorRgba _penColor = ColorRgba.Red;
+    private bool _shapeAlignmentEnabled;
+
+    [ObservableProperty]
+    private ColorRgba _penColor = ColorRgba.Black;
 
     [ObservableProperty]
     private double _penThickness = 4.0;
@@ -118,10 +161,17 @@ public sealed partial class MainViewModel : ObservableObject
     private double _highlighterThickness = 24.0;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EraserModeLabel))]
     private bool _useStrokeEraser;
 
     [ObservableProperty]
+    private double _eraserDiameterDip = 36.0;
+
+    [ObservableProperty]
     private bool _isToolbarCollapsed;
+
+    [ObservableProperty]
+    private double _viewportZoom = 1.0;
 
     [ObservableProperty]
     private DisplayOptionItem? _selectedDisplay;
@@ -150,6 +200,8 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsHighlighterTool => ActiveTool == ToolKind.Highlighter;
     public bool IsEraserTool => ActiveTool is ToolKind.PointEraser or ToolKind.StrokeEraser;
     public bool IsShapeTool => ActiveTool == ToolKind.Shape;
+    public bool IsSelectTool => ActiveTool == ToolKind.Select;
+    public bool IsPanTool => ActiveTool == ToolKind.Pan;
     public bool IsClickThroughActive => CanvasMode == CanvasMode.DesktopAnnotation && ActiveTool == ToolKind.Pointer;
 
     public BoardBackground ActiveBackground =>
@@ -157,12 +209,22 @@ public sealed partial class MainViewModel : ObservableObject
             ? BoardBackground.Transparent
             : _whiteboardSession.CurrentPage.Background;
 
+    public BoardPaperPattern ActivePaperPattern =>
+        CanvasMode == CanvasMode.DesktopAnnotation
+            ? BoardPaperPattern.None
+            : _whiteboardSession.CurrentPage.PaperPattern;
+
     public string CurrentDisplayShortLabel => SelectedDisplay?.ShortLabel ?? "主屏";
     public string PageIndicatorText => $"{CurrentPageNumber} / {PageCount}";
+    public string ZoomLabel => $"{Math.Round(ViewportZoom * 100)}%";
+    public string EraserModeLabel => UseStrokeEraser ? "笔迹擦" : "范围擦";
 
     public event EventHandler? ActiveCanvasRefreshRequested;
     public event EventHandler<DisplayInfo>? TargetDisplayChanged;
     public event EventHandler<string>? ExportPngRequested;
+    public event EventHandler<PinnedPanelKind>? TogglePinPanelRequested;
+    public event EventHandler<CustomStamp>? PlaceStampRequested;
+    public event EventHandler? ResetViewportRequested;
     public event EventHandler? ExitRequested;
 
     public DrawingStyle GetCurrentDrawingStyle()
@@ -176,9 +238,30 @@ public sealed partial class MainViewModel : ObservableObject
         return new DrawingStyle(PenColor, PenThickness, IsHighlighter: false);
     }
 
+    public void ReloadStamps()
+    {
+        CustomStamps.Clear();
+        foreach (var stamp in _stampRepository.ListAll())
+        {
+            CustomStamps.Add(stamp);
+        }
+    }
+
+    public CustomStamp SaveCustomStamp(string name, IReadOnlyList<StrokeData> strokes)
+    {
+        var created = _stampRepository.CreateFromStrokes(name, strokes);
+        ReloadStamps();
+        StatusMessage = $"已保存图案：{created.Name}";
+        return created;
+    }
+
     partial void OnCanvasModeChanged(CanvasMode value)
     {
         if (value == CanvasMode.Whiteboard && ActiveTool == ToolKind.Pointer)
+        {
+            ActiveTool = ToolKind.Pen;
+        }
+        else if (value == CanvasMode.DesktopAnnotation && ActiveTool == ToolKind.Pan)
         {
             ActiveTool = ToolKind.Pen;
         }
@@ -193,28 +276,64 @@ public sealed partial class MainViewModel : ObservableObject
         {
             CanvasMode = CanvasMode.DesktopAnnotation;
         }
+        else if (value == ToolKind.Pan && CanvasMode == CanvasMode.DesktopAnnotation)
+        {
+            CanvasMode = CanvasMode.Whiteboard;
+        }
 
         ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
     }
 
     partial void OnPenColorChanged(ColorRgba value)
     {
-        if (ActiveTool is ToolKind.Pointer or ToolKind.PointEraser or ToolKind.StrokeEraser)
+        if (ActiveTool is ToolKind.Pointer or ToolKind.PointEraser or ToolKind.StrokeEraser or ToolKind.Select or ToolKind.Pan)
         {
             ActiveTool = ToolKind.Pen;
         }
 
+        SavePreferences();
         ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    partial void OnPenThicknessChanged(double value) => ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
-    partial void OnHighlighterThicknessChanged(double value) => ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    partial void OnPenThicknessChanged(double value)
+    {
+        SavePreferences();
+        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    partial void OnHighlighterThicknessChanged(double value)
+    {
+        SavePreferences();
+        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    partial void OnShapeAlignmentEnabledChanged(bool value)
+    {
+        SavePreferences();
+        StatusMessage = value ? "触摸图形对齐：已开启" : "触摸图形对齐：已关闭";
+    }
+
     partial void OnUseStrokeEraserChanged(bool value)
     {
         if (IsEraserTool)
         {
             ActiveTool = value ? ToolKind.StrokeEraser : ToolKind.PointEraser;
         }
+
+        SavePreferences();
+        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    partial void OnEraserDiameterDipChanged(double value)
+    {
+        SavePreferences();
+        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    partial void OnViewportZoomChanged(double value)
+    {
+        OnPropertyChanged(nameof(ZoomLabel));
+        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
     }
 
     partial void OnSelectedDisplayChanged(DisplayOptionItem? value)
@@ -222,6 +341,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(CurrentDisplayShortLabel));
         if (value is not null)
         {
+            SavePreferences();
             TargetDisplayChanged?.Invoke(this, value.Info);
             StatusMessage = $"已切换到 {value.ShortLabel}";
         }
@@ -252,14 +372,8 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void ToggleCanvasMode()
     {
-        if (IsWhiteboardMode)
-        {
-            SwitchToDesktopAnnotation();
-        }
-        else
-        {
-            SwitchToWhiteboard();
-        }
+        if (IsWhiteboardMode) SwitchToDesktopAnnotation();
+        else SwitchToWhiteboard();
     }
 
     [RelayCommand]
@@ -288,7 +402,50 @@ public sealed partial class MainViewModel : ObservableObject
     private void SelectEraser()
     {
         ActiveTool = UseStrokeEraser ? ToolKind.StrokeEraser : ToolKind.PointEraser;
-        StatusMessage = UseStrokeEraser ? "笔迹橡皮" : "点擦橡皮";
+        StatusMessage = UseStrokeEraser ? "笔迹擦（碰到整笔擦除）" : "范围擦（圆形区域擦除）";
+    }
+
+    [RelayCommand]
+    private void SelectSelectTool()
+    {
+        ActiveTool = ToolKind.Select;
+        StatusMessage = "选择模式（拖框选中笔迹可移动、旋转、翻转或存为图案）";
+    }
+
+    [RelayCommand]
+    private void TogglePanTool()
+    {
+        if (IsPanTool)
+        {
+            ActiveTool = ToolKind.Pen;
+            StatusMessage = "已退出平移，回到画笔";
+        }
+        else
+        {
+            CanvasMode = CanvasMode.Whiteboard;
+            ActiveTool = ToolKind.Pan;
+            StatusMessage = "单指抓手平移模式（拖动画布漫游）";
+        }
+    }
+
+    [RelayCommand]
+    private void ZoomIn()
+    {
+        ViewportZoom = Math.Clamp(Math.Round((ViewportZoom + 0.15) * 100) / 100.0, 0.5, 3.0);
+    }
+
+    [RelayCommand]
+    private void ZoomOut()
+    {
+        ViewportZoom = Math.Clamp(Math.Round((ViewportZoom - 0.15) * 100) / 100.0, 0.5, 3.0);
+    }
+
+    [RelayCommand]
+    private void ResetViewport()
+    {
+        ViewportZoom = 1.0;
+        ResetViewportRequested?.Invoke(this, EventArgs.Empty);
+        StatusMessage = "视图已复位 100%";
     }
 
     [RelayCommand]
@@ -314,18 +471,55 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         _whiteboardSession.SetCurrentPageBackground(background);
-        if (background is BoardBackground.Blackboard or BoardBackground.ChalkGreen &&
-            PenColor == ColorRgba.Black)
-        {
-            PenColor = ColorRgba.White;
-        }
-        else if (background == BoardBackground.White && PenColor == ColorRgba.White)
-        {
-            PenColor = ColorRgba.Black;
-        }
-
+        SavePreferences();
         OnPropertyChanged(nameof(ActiveBackground));
         ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    private void SetWhiteboardPaperPattern(BoardPaperPattern pattern)
+    {
+        if (CanvasMode != CanvasMode.Whiteboard)
+        {
+            CanvasMode = CanvasMode.Whiteboard;
+        }
+
+        _whiteboardSession.SetCurrentPagePaperPattern(pattern);
+        SavePreferences();
+        OnPropertyChanged(nameof(ActivePaperPattern));
+        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
+    private void TogglePinPanel(PinnedPanelKind kind)
+    {
+        TogglePinPanelRequested?.Invoke(this, kind);
+    }
+
+    [RelayCommand]
+    private void PlaceStamp(CustomStamp? stamp)
+    {
+        if (stamp is null)
+        {
+            return;
+        }
+
+        PlaceStampRequested?.Invoke(this, stamp);
+    }
+
+    [RelayCommand]
+    private void DeleteStamp(CustomStamp? stamp)
+    {
+        if (stamp is null)
+        {
+            return;
+        }
+
+        if (_stampRepository.Delete(stamp.Id))
+        {
+            ReloadStamps();
+            StatusMessage = $"已删除图案：{stamp.Name}";
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanUndo))]
@@ -362,9 +556,30 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         var currentBg = _whiteboardSession.CurrentPage.Background;
-        var nextBg = currentBg == BoardBackground.Transparent ? BoardBackground.White : currentBg;
-        _whiteboardSession.AddPage(nextBg);
+        var nextBg = currentBg == BoardBackground.Transparent ? BoardBackground.WarmYellow : currentBg;
+        var nextPattern = _whiteboardSession.CurrentPage.PaperPattern;
+        _whiteboardSession.AddPage(nextBg, nextPattern);
+        ResetViewport();
         StatusMessage = $"已新建第 {CurrentPageNumber} 页";
+    }
+
+    [RelayCommand]
+    private void GoToPageIndex(int index)
+    {
+        if (IsWhiteboardMode && _whiteboardSession.GoToPage(index))
+        {
+            ResetViewport();
+            StatusMessage = $"第 {CurrentPageNumber} / {PageCount} 页";
+        }
+    }
+
+    [RelayCommand]
+    private void DeletePageIndex(int index)
+    {
+        if (IsWhiteboardMode && _whiteboardSession.DeletePage(index))
+        {
+            StatusMessage = $"已更新页面（当前共 {PageCount} 页）";
+        }
     }
 
     [RelayCommand]
@@ -372,6 +587,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (IsWhiteboardMode && _whiteboardSession.PreviousPage())
         {
+            ResetViewport();
             StatusMessage = $"第 {CurrentPageNumber} / {PageCount} 页";
         }
     }
@@ -381,6 +597,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (IsWhiteboardMode && _whiteboardSession.NextPage())
         {
+            ResetViewport();
             StatusMessage = $"第 {CurrentPageNumber} / {PageCount} 页";
         }
     }
@@ -448,6 +665,7 @@ public sealed partial class MainViewModel : ObservableObject
             _whiteboardSession.LoadDocument(doc);
             _lastSavedFilePath = path;
             CanvasMode = CanvasMode.Whiteboard;
+            ResetViewport();
             StatusMessage = $"已打开：{Path.GetFileName(path)}";
         }
         catch (Exception ex)
@@ -472,12 +690,13 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void ExitApp()
     {
+        SavePreferences();
         ExitRequested?.Invoke(this, EventArgs.Empty);
     }
 
     public void RefreshDisplays(bool preferNonPrimaryOnFirstLoad)
     {
-        var previousId = SelectedDisplay?.Info.Id;
+        var preferredId = SelectedDisplay?.Info.Id ?? _preferencesService.Load().LastDisplayId;
         var rawDisplays = _displayService.GetDisplays();
 
         Displays.Clear();
@@ -492,10 +711,10 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         DisplayOptionItem? nextSelection = null;
-        if (!string.IsNullOrWhiteSpace(previousId))
+        if (!string.IsNullOrWhiteSpace(preferredId))
         {
             nextSelection = Displays.FirstOrDefault(x =>
-                string.Equals(x.Info.Id, previousId, StringComparison.OrdinalIgnoreCase));
+                string.Equals(x.Info.Id, preferredId, StringComparison.OrdinalIgnoreCase));
         }
 
         if (nextSelection is null && preferNonPrimaryOnFirstLoad)
@@ -508,8 +727,71 @@ public sealed partial class MainViewModel : ObservableObject
         if (nextSelection is not null)
         {
             SelectedDisplay = nextSelection;
-            // Force re-attachment even if the same Display Id changed resolution/DPI.
             TargetDisplayChanged?.Invoke(this, nextSelection.Info);
+        }
+    }
+
+    private void LoadPreferences()
+    {
+        _isLoadingPreferences = true;
+        try
+        {
+            var prefs = _preferencesService.Load();
+            _whiteboardSession.CurrentPage.Background =
+                prefs.WhiteboardBackground == BoardBackground.Transparent
+                    ? BoardBackground.WarmYellow
+                    : prefs.WhiteboardBackground;
+            _whiteboardSession.CurrentPage.PaperPattern = prefs.WhiteboardPaperPattern;
+
+            try
+            {
+                PenColor = ColorRgba.FromHex(prefs.PenColorHex);
+            }
+            catch
+            {
+                PenColor = ColorRgba.Black;
+            }
+
+            PenThickness = prefs.PenThickness;
+            HighlighterThickness = prefs.HighlighterThickness;
+            UseStrokeEraser = prefs.UseStrokeEraser;
+            EraserDiameterDip = prefs.EraserDiameterDip;
+            ShapeAlignmentEnabled = prefs.ShapeAlignmentEnabled;
+        }
+        finally
+        {
+            _isLoadingPreferences = false;
+        }
+    }
+
+    private void SavePreferences()
+    {
+        if (_isLoadingPreferences)
+        {
+            return;
+        }
+
+        try
+        {
+            var currentPage = _whiteboardSession.CurrentPage;
+            _preferencesService.Save(new UserPreferences
+            {
+                WhiteboardBackground = currentPage.Background == BoardBackground.Transparent
+                    ? BoardBackground.WarmYellow
+                    : currentPage.Background,
+                WhiteboardPaperPattern = currentPage.PaperPattern,
+                PenColorHex = PenColor.ToHex(),
+                PenThickness = PenThickness,
+                HighlighterThickness = HighlighterThickness,
+                UseStrokeEraser = UseStrokeEraser,
+                EraserDiameterDip = EraserDiameterDip,
+                ShapeAlignmentEnabled = ShapeAlignmentEnabled,
+                LastDisplayId = SelectedDisplay?.Info.Id
+            });
+        }
+        catch
+        {
+            // Non-fatal preference save failure.
         }
     }
 
@@ -534,6 +816,27 @@ public sealed partial class MainViewModel : ObservableObject
         PageCount = session.PageCount;
         CanUndo = session.CanUndo;
         CanRedo = session.CanRedo;
+
+        PageSummaries.Clear();
+        for (int i = 0; i < _whiteboardSession.Document.Pages.Count; i++)
+        {
+            var page = _whiteboardSession.Document.Pages[i];
+            PageSummaries.Add(new PageSummaryItem(
+                i,
+                $"第 {i + 1} 页",
+                $"{page.Strokes.Count} 笔 · {FormatPatternName(page.PaperPattern)}",
+                i == _whiteboardSession.CurrentPageIndex));
+        }
+
         OnPropertyChanged(nameof(ActiveBackground));
+        OnPropertyChanged(nameof(ActivePaperPattern));
     }
+
+    private static string FormatPatternName(BoardPaperPattern pattern) => pattern switch
+    {
+        BoardPaperPattern.Grid => "方格纸",
+        BoardPaperPattern.Ruled => "横线纸",
+        BoardPaperPattern.Coordinate => "坐标纸",
+        _ => "空白纸"
+    };
 }

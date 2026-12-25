@@ -3,8 +3,10 @@ using InkFlow.App.Services;
 using InkFlow.App.ViewModels;
 using InkFlow.App.Views;
 using InkFlow.Core.Input;
+using InkFlow.Core.Preferences;
 using InkFlow.Core.Services;
 using InkFlow.Core.Shapes;
+using InkFlow.Core.Stamps;
 using InkFlow.Platform.Displays;
 using InkFlow.Platform.Touch;
 using InkFlow.Platform.Windowing;
@@ -14,6 +16,7 @@ namespace InkFlow.App;
 
 public partial class App : Application
 {
+    private readonly Dictionary<PinnedPanelKind, PinnedToolPanelWindow> _pinnedPanels = [];
     private ServiceProvider? _serviceProvider;
     private CanvasOverlayWindow? _canvasWindow;
     private FloatingToolbarWindow? _toolbarWindow;
@@ -39,6 +42,7 @@ public partial class App : Application
 
         var viewModel = _serviceProvider.GetRequiredService<MainViewModel>();
         viewModel.ExitRequested += (_, _) => RequestShutdown();
+        viewModel.TogglePinPanelRequested += OnTogglePinPanelRequested;
 
         _canvasWindow = _serviceProvider.GetRequiredService<CanvasOverlayWindow>();
         _toolbarWindow = _serviceProvider.GetRequiredService<FloatingToolbarWindow>();
@@ -48,11 +52,37 @@ public partial class App : Application
 
         _canvasWindow.Show();
 
-        // Owner guarantees Windows always keeps the floating toolbar strictly above the canvas,
-        // even after clicking/drawing on the canvas window.
+        // Owner guarantees Windows always keeps the floating toolbar strictly above the canvas.
         _toolbarWindow.Owner = _canvasWindow;
         _toolbarWindow.Show();
         _toolbarWindow.Activate();
+    }
+
+    private void OnTogglePinPanelRequested(object? sender, PinnedPanelKind kind)
+    {
+        if (_serviceProvider is null || _canvasWindow is null)
+        {
+            return;
+        }
+
+        if (_pinnedPanels.TryGetValue(kind, out var existing))
+        {
+            existing.Close();
+            _pinnedPanels.Remove(kind);
+            return;
+        }
+
+        var panel = new PinnedToolPanelWindow(
+            kind,
+            _serviceProvider.GetRequiredService<MainViewModel>(),
+            _serviceProvider.GetRequiredService<IOverlayWindowService>())
+        {
+            Owner = _canvasWindow
+        };
+
+        panel.Closed += (_, _) => _pinnedPanels.Remove(kind);
+        _pinnedPanels[kind] = panel;
+        panel.Show();
     }
 
     private void RequestShutdown()
@@ -68,6 +98,16 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        foreach (var panel in _pinnedPanels.Values.ToList())
+        {
+            if (panel.IsLoaded)
+            {
+                panel.Close();
+            }
+        }
+
+        _pinnedPanels.Clear();
+
         if (_toolbarWindow is { IsLoaded: true })
         {
             _toolbarWindow.Close();
@@ -89,6 +129,8 @@ public partial class App : Application
         services.AddSingleton<IShapeGeneratorRegistry>(_ => new ShapeGeneratorRegistry());
         services.AddSingleton<IDocumentSerializer, JsonDocumentSerializer>();
         services.AddSingleton<IBoardSessionService>(_ => new BoardSessionService());
+        services.AddSingleton<ICustomStampRepository>(_ => new FileCustomStampRepository());
+        services.AddSingleton<IUserPreferencesService>(_ => new JsonUserPreferencesService());
 
         // Platform services (Win32 displays, overlay windowing, classroom infrared touch)
         services.AddSingleton<IDisplayService, Win32DisplayService>();

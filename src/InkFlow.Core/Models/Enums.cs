@@ -13,7 +13,9 @@ public enum ToolKind
     Highlighter,
     PointEraser,
     StrokeEraser,
-    Shape
+    Shape,
+    Select,
+    Pan
 }
 
 public enum ShapeKind
@@ -22,7 +24,13 @@ public enum ShapeKind
     DashedLine,
     Arrow,
     Rectangle,
-    Ellipse
+    Ellipse,
+    DashedArrow,
+    DoubleArrow,
+    RightTriangle,
+    CircleFromCenter,
+    CoordinatePlane,
+    FirstQuadrantAxes
 }
 
 public enum BoardBackground
@@ -30,5 +38,16 @@ public enum BoardBackground
     Transparent,
     White,
     Blackboard,
-    ChalkGreen
+    ChalkGreen,
+    WarmYellow,
+    SoftGray,
+    SoftMint
+}
+
+public enum BoardPaperPattern
+{
+    None,
+    Grid,
+    Ruled,
+    Coordinate
 }

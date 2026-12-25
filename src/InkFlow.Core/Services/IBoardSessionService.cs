@@ -17,8 +17,10 @@ public interface IBoardSessionService
     void ReplaceCurrentPageStrokes(IReadOnlyList<StrokeData> newStrokes, string description = "Edit strokes");
     void ClearCurrentPage();
     void SetCurrentPageBackground(BoardBackground background);
+    void SetCurrentPagePaperPattern(BoardPaperPattern pattern);
 
-    BoardPage AddPage(BoardBackground background = BoardBackground.White);
+    BoardPage AddPage(BoardBackground background = BoardBackground.White, BoardPaperPattern paperPattern = BoardPaperPattern.None);
+    bool DeletePage(int index);
     bool GoToPage(int index);
     bool NextPage();
     bool PreviousPage();

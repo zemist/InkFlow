@@ -232,3 +232,39 @@ public sealed class ChangeBackgroundCommand : IUndoableCommand
         _page.Background = _previousBackground;
     }
 }
+
+public sealed class ChangePaperPatternCommand : IUndoableCommand
+{
+    private readonly BoardPage _page;
+    private readonly BoardPaperPattern _newPattern;
+    private BoardPaperPattern _previousPattern;
+    private bool _hasCapturedPrevious;
+
+    public ChangePaperPatternCommand(BoardPage page, BoardPaperPattern newPattern, string? description = null)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        _page = page;
+        _newPattern = newPattern;
+        _previousPattern = page.PaperPattern;
+        Description = description ?? $"Change paper pattern to {newPattern}";
+    }
+
+    public string Description { get; }
+
+    public void Execute()
+    {
+        if (!_hasCapturedPrevious)
+        {
+            _previousPattern = _page.PaperPattern;
+            _hasCapturedPrevious = true;
+        }
+
+        _page.PaperPattern = _newPattern;
+    }
+
+    public void Undo()
+    {
+        _page.PaperPattern = _previousPattern;
+    }
+}

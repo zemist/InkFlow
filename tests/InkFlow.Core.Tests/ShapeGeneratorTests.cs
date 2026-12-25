@@ -11,16 +11,22 @@ public class ShapeGeneratorTests
             ShapeKind.Line,
             ShapeKind.DashedLine,
             ShapeKind.Arrow,
+            ShapeKind.DashedArrow,
+            ShapeKind.DoubleArrow,
             ShapeKind.Rectangle,
-            ShapeKind.Ellipse
+            ShapeKind.RightTriangle,
+            ShapeKind.CircleFromCenter,
+            ShapeKind.Ellipse,
+            ShapeKind.CoordinatePlane,
+            ShapeKind.FirstQuadrantAxes
         };
 
     [Fact]
-    public void Registry_RegistersAllFiveShapesAndRejectsUnsupported()
+    public void Registry_RegistersAllShapesAndRejectsUnsupported()
     {
         var registry = new ShapeGeneratorRegistry();
 
-        Assert.Equal(5, registry.SupportedShapes.Count);
+        Assert.Equal(Enum.GetValues<ShapeKind>().Length, registry.SupportedShapes.Count);
         foreach (var kind in Enum.GetValues<ShapeKind>())
         {
             Assert.Contains(kind, registry.SupportedShapes);

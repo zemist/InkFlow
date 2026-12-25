@@ -109,9 +109,23 @@ public sealed class BoardSessionService : IBoardSessionService
         TouchAndNotifyContentChanged();
     }
 
-    public BoardPage AddPage(BoardBackground background = BoardBackground.White)
+    public void SetCurrentPagePaperPattern(BoardPaperPattern pattern)
     {
-        var page = new BoardPage(Guid.NewGuid(), background);
+        if (CurrentPage.PaperPattern == pattern)
+        {
+            return;
+        }
+
+        var command = new ChangePaperPatternCommand(CurrentPage, pattern);
+        GetCurrentStack().Execute(command);
+        TouchAndNotifyContentChanged();
+    }
+
+    public BoardPage AddPage(
+        BoardBackground background = BoardBackground.White,
+        BoardPaperPattern paperPattern = BoardPaperPattern.None)
+    {
+        var page = new BoardPage(Guid.NewGuid(), background, paperPattern: paperPattern);
         _document.Pages.Add(page);
         _stacksByPageId[page.Id] = new UndoRedoStack(_undoDepth);
         _document.ActivePageIndex = _document.Pages.Count - 1;
@@ -120,6 +134,38 @@ public sealed class BoardSessionService : IBoardSessionService
         OnNavigationChanged();
         OnPageContentChanged();
         return page;
+    }
+
+    public bool DeletePage(int index)
+    {
+        if (index < 0 || index >= PageCount)
+        {
+            return false;
+        }
+
+        if (PageCount == 1)
+        {
+            ClearCurrentPage();
+            return true;
+        }
+
+        var removed = _document.Pages[index];
+        _document.Pages.RemoveAt(index);
+        _stacksByPageId.Remove(removed.Id);
+
+        if (_document.ActivePageIndex >= _document.Pages.Count)
+        {
+            _document.ActivePageIndex = _document.Pages.Count - 1;
+        }
+        else if (index < _document.ActivePageIndex)
+        {
+            _document.ActivePageIndex--;
+        }
+
+        _document.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        OnNavigationChanged();
+        OnPageContentChanged();
+        return true;
     }
 
     public bool GoToPage(int index)

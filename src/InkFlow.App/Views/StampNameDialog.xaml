@@ -1,0 +1,57 @@
+<Window x:Class="InkFlow.App.Views.StampNameDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="保存为自建图案"
+        Width="360"
+        Height="190"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="ToolWindow"
+        ResizeMode="NoResize"
+        Topmost="True"
+        Background="#1E222A"
+        Foreground="#F8FAFC">
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="给这组笔迹起个图案名字（下次上课可直接一键盖章）："
+                   FontSize="13"
+                   Foreground="#CBD5E1"
+                   TextWrapping="Wrap" />
+
+        <TextBox x:Name="NameTextBox"
+                 Grid.Row="1"
+                 Margin="0,12,0,0"
+                 Height="36"
+                 FontSize="15"
+                 Padding="8,5"
+                 VerticalContentAlignment="Center"
+                 Background="#0F172A"
+                 Foreground="White"
+                 BorderBrush="#475569"
+                 CaretBrush="White" />
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="取消"
+                    Width="76"
+                    Height="34"
+                    Margin="0,0,8,0"
+                    IsCancel="True"
+                    Background="#334155"
+                    Foreground="White"
+                    BorderThickness="0" />
+            <Button Content="保存图案"
+                    Width="92"
+                    Height="34"
+                    IsDefault="True"
+                    Click="OnConfirmClick"
+                    Background="#2563EB"
+                    Foreground="White"
+                    BorderThickness="0" />
+        </StackPanel>
+    </Grid>
+</Window>

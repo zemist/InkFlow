@@ -12,8 +12,14 @@ public sealed class ShapeGeneratorRegistry : IShapeGeneratorRegistry
             new LineShapeGenerator(),
             new DashedLineShapeGenerator(),
             new ArrowShapeGenerator(),
+            new DashedArrowShapeGenerator(),
+            new DoubleArrowShapeGenerator(),
             new RectangleShapeGenerator(),
-            new EllipseShapeGenerator()
+            new RightTriangleShapeGenerator(),
+            new CircleFromCenterShapeGenerator(),
+            new EllipseShapeGenerator(),
+            new CoordinatePlaneShapeGenerator(),
+            new FirstQuadrantAxesShapeGenerator()
         ])
     {
     }

@@ -112,6 +112,7 @@ public sealed class JsonDocumentSerializer : IDocumentSerializer
         {
             Id = page.Id,
             Background = page.Background,
+            PaperPattern = page.PaperPattern,
             Strokes = strokeDtos
         };
     }
@@ -152,6 +153,11 @@ public sealed class JsonDocumentSerializer : IDocumentSerializer
             throw new FormatException($"Invalid board background value '{pageDto.Background}'.");
         }
 
+        if (!Enum.IsDefined(pageDto.PaperPattern))
+        {
+            throw new FormatException($"Invalid board paperPattern value '{pageDto.PaperPattern}'.");
+        }
+
         if (pageDto.Strokes is null)
         {
             throw new FormatException("Page 'strokes' array must not be null.");
@@ -168,7 +174,7 @@ public sealed class JsonDocumentSerializer : IDocumentSerializer
             strokes.Add(FromStrokeDto(strokeDto));
         }
 
-        return new BoardPage(pageDto.Id, pageDto.Background, strokes);
+        return new BoardPage(pageDto.Id, pageDto.Background, strokes, pageDto.PaperPattern);
     }
 
     private static StrokeData FromStrokeDto(StrokeDataDto strokeDto)
@@ -246,6 +252,8 @@ internal sealed class BoardPageDto
     [JsonRequired]
     public BoardBackground Background { get; set; }
 
+    public BoardPaperPattern PaperPattern { get; set; } = BoardPaperPattern.None;
+
     [JsonRequired]
     public List<StrokeDataDto>? Strokes { get; set; }
 }
@@ -292,6 +300,7 @@ internal sealed class StrokePointDto
     Converters =
     [
         typeof(JsonStringEnumConverter<BoardBackground>),
+        typeof(JsonStringEnumConverter<BoardPaperPattern>),
         typeof(JsonStringEnumConverter<ShapeKind>)
     ])]
 [JsonSerializable(typeof(InkDocumentDto))]

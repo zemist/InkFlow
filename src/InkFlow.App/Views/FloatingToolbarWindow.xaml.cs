@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using InkFlow.App.ViewModels;
+using InkFlow.Core.Models;
 using InkFlow.Platform.Displays;
 using InkFlow.Platform.Windowing;
 
@@ -45,20 +46,12 @@ public partial class FloatingToolbarWindow : Window
         }
         else if (e.Key == Key.Z && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
-            if (_viewModel.UndoCommand.CanExecute(null))
-            {
-                _viewModel.UndoCommand.Execute(null);
-            }
-
+            if (_viewModel.UndoCommand.CanExecute(null)) _viewModel.UndoCommand.Execute(null);
             e.Handled = true;
         }
         else if (e.Key == Key.Y && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
-            if (_viewModel.RedoCommand.CanExecute(null))
-            {
-                _viewModel.RedoCommand.Execute(null);
-            }
-
+            if (_viewModel.RedoCommand.CanExecute(null)) _viewModel.RedoCommand.Execute(null);
             e.Handled = true;
         }
     }
@@ -83,10 +76,12 @@ public partial class FloatingToolbarWindow : Window
         if (e.PropertyName is nameof(MainViewModel.ActiveTool)
             or nameof(MainViewModel.CanvasMode)
             or nameof(MainViewModel.IsPointerTool)
+            or nameof(MainViewModel.IsSelectTool)
             or nameof(MainViewModel.IsPenTool)
             or nameof(MainViewModel.IsHighlighterTool)
             or nameof(MainViewModel.IsEraserTool)
-            or nameof(MainViewModel.IsShapeTool))
+            or nameof(MainViewModel.IsShapeTool)
+            or nameof(MainViewModel.IsPanTool))
         {
             UpdateActiveToolHighlights();
         }
@@ -95,17 +90,16 @@ public partial class FloatingToolbarWindow : Window
     private void UpdateActiveToolHighlights()
     {
         SetActiveTag(PointerButton, _viewModel.IsPointerTool);
+        SetActiveTag(SelectButton, _viewModel.IsSelectTool);
         SetActiveTag(PenButton, _viewModel.IsPenTool);
         SetActiveTag(HighlighterButton, _viewModel.IsHighlighterTool);
         SetActiveTag(ShapeButton, _viewModel.IsShapeTool);
         SetActiveTag(EraserButton, _viewModel.IsEraserTool);
         SetActiveTag(ModeToggleButton, _viewModel.IsWhiteboardMode);
+        SetActiveTag(PanButton, _viewModel.IsPanTool);
     }
 
-    private static void SetActiveTag(Button button, bool isActive)
-    {
-        button.Tag = isActive ? "Active" : null;
-    }
+    private static void SetActiveTag(Button button, bool isActive) => button.Tag = isActive ? "Active" : null;
 
     private void OnTargetDisplayChanged(object? sender, DisplayInfo display)
     {
@@ -126,19 +120,14 @@ public partial class FloatingToolbarWindow : Window
             double areaWidthDip = work.Width / scale;
             double areaHeightDip = work.Height / scale;
 
-            double widthDip = ActualWidth > 1 ? ActualWidth : 680;
+            double widthDip = ActualWidth > 1 ? ActualWidth : 740;
             double heightDip = ActualHeight > 1 ? ActualHeight : 88;
 
             double desiredLeft = areaLeftDip + (areaWidthDip - widthDip) / 2.0;
             double desiredTop = areaTopDip + areaHeightDip - heightDip - 18.0;
 
             var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
-                desiredLeft,
-                desiredTop,
-                widthDip,
-                heightDip,
-                display,
-                marginDip: 8.0);
+                desiredLeft, desiredTop, widthDip, heightDip, display, marginDip: 8.0);
 
             Left = clampedLeft;
             Top = clampedTop;
@@ -150,7 +139,6 @@ public partial class FloatingToolbarWindow : Window
         }
 
         Place();
-        // Second pass after mixed-DPI window transition settles.
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, Place);
     }
 
@@ -173,7 +161,6 @@ public partial class FloatingToolbarWindow : Window
         }
         catch (InvalidOperationException)
         {
-            // Ignore benign DragMove cancellation when mouse released quickly.
         }
 
         ClampToCurrentDisplay();
@@ -187,12 +174,7 @@ public partial class FloatingToolbarWindow : Window
         }
 
         var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
-            Left,
-            Top,
-            ActualWidth,
-            ActualHeight,
-            display.Info,
-            marginDip: 8.0);
+            Left, Top, ActualWidth, ActualHeight, display.Info, marginDip: 8.0);
 
         Left = clampedLeft;
         Top = clampedTop;
@@ -202,33 +184,37 @@ public partial class FloatingToolbarWindow : Window
     {
         bool wasPen = _viewModel.IsPenTool;
         _viewModel.SelectPenCommand.Execute(null);
-        if (wasPen)
-        {
-            TogglePopup(PenPopup);
-        }
-        else
-        {
-            CloseAllPopups();
-        }
+        if (wasPen) TogglePopup(PenPopup);
+        else CloseAllPopups();
     }
 
-    private void OnShapeButtonClick(object sender, RoutedEventArgs e)
+    private void OnHighlighterButtonClick(object sender, RoutedEventArgs e)
     {
-        TogglePopup(ShapePopup);
+        bool wasHi = _viewModel.IsHighlighterTool;
+        _viewModel.SelectHighlighterCommand.Execute(null);
+        if (wasHi) TogglePopup(HighlighterPopup);
+        else CloseAllPopups();
     }
+
+    private void OnSelectHighlighterColorClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ColorRgba color })
+        {
+            _viewModel.PenColor = color;
+            _viewModel.SelectHighlighterCommand.Execute(null);
+        }
+
+        CloseAllPopups();
+    }
+
+    private void OnShapeButtonClick(object sender, RoutedEventArgs e) => TogglePopup(ShapePopup);
 
     private void OnEraserButtonClick(object sender, RoutedEventArgs e)
     {
         bool wasEraser = _viewModel.IsEraserTool;
         _viewModel.SelectEraserCommand.Execute(null);
-        if (wasEraser)
-        {
-            TogglePopup(EraserPopup);
-        }
-        else
-        {
-            CloseAllPopups();
-        }
+        if (wasEraser) TogglePopup(EraserPopup);
+        else CloseAllPopups();
     }
 
     private void OnSelectPointEraserClick(object sender, RoutedEventArgs e)
@@ -245,25 +231,11 @@ public partial class FloatingToolbarWindow : Window
         CloseAllPopups();
     }
 
-    private void OnBackgroundButtonClick(object sender, RoutedEventArgs e)
-    {
-        TogglePopup(BackgroundPopup);
-    }
-
-    private void OnDisplayButtonClick(object sender, RoutedEventArgs e)
-    {
-        TogglePopup(DisplayPopup);
-    }
-
-    private void OnMoreButtonClick(object sender, RoutedEventArgs e)
-    {
-        TogglePopup(MorePopup);
-    }
-
-    private void OnPopupActionCompleted(object sender, RoutedEventArgs e)
-    {
-        CloseAllPopups();
-    }
+    private void OnBackgroundButtonClick(object sender, RoutedEventArgs e) => TogglePopup(BackgroundPopup);
+    private void OnPageListButtonClick(object sender, RoutedEventArgs e) => TogglePopup(PageListPopup);
+    private void OnDisplayButtonClick(object sender, RoutedEventArgs e) => TogglePopup(DisplayPopup);
+    private void OnMoreButtonClick(object sender, RoutedEventArgs e) => TogglePopup(MorePopup);
+    private void OnPopupActionCompleted(object sender, RoutedEventArgs e) => CloseAllPopups();
 
     private void TogglePopup(System.Windows.Controls.Primitives.Popup target)
     {
@@ -275,9 +247,11 @@ public partial class FloatingToolbarWindow : Window
     private void CloseAllPopups()
     {
         PenPopup.IsOpen = false;
+        HighlighterPopup.IsOpen = false;
         ShapePopup.IsOpen = false;
         EraserPopup.IsOpen = false;
         BackgroundPopup.IsOpen = false;
+        PageListPopup.IsOpen = false;
         DisplayPopup.IsOpen = false;
         MorePopup.IsOpen = false;
     }

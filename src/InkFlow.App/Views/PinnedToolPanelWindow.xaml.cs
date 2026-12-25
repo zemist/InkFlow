@@ -56,37 +56,75 @@ public partial class PinnedToolPanelWindow : Window
             return;
         }
 
-        if (!IsVisible)
+        bool shouldPosition = !_hasBeenManuallyPositioned && !_isPinned;
+        bool wasVisible = IsVisible;
+
+        if (shouldPosition)
         {
-            Show();
+            // Pre-measure before Show() so the native HWND is created directly at the target position
+            // instead of flashing at Windows' default top-left cascade position on first open.
+            Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double estW = ActualWidth > 1 ? ActualWidth : (DesiredSize.Width > 1 ? DesiredSize.Width : 280);
+            double estH = ActualHeight > 1 ? ActualHeight : (DesiredSize.Height > 1 ? DesiredSize.Height : 220);
+            ApplyAnchoredPosition(anchorCenterDip, anchorTopDip, estW, estH);
         }
 
-        if (!_hasBeenManuallyPositioned && !_isPinned)
+        if (!wasVisible)
+        {
+            bool firstShow = !IsLoaded;
+            if (firstShow)
+            {
+                Opacity = 0;
+            }
+
+            Show();
+
+            if (shouldPosition)
+            {
+                UpdateLayout();
+                double realW = ActualWidth > 1 ? ActualWidth : DesiredSize.Width;
+                double realH = ActualHeight > 1 ? ActualHeight : DesiredSize.Height;
+                ApplyAnchoredPosition(anchorCenterDip, anchorTopDip, realW, realH);
+            }
+
+            if (firstShow)
+            {
+                Opacity = 1;
+            }
+        }
+        else if (shouldPosition)
         {
             UpdateLayout();
-            double w = ActualWidth > 1 ? ActualWidth : 280;
-            double h = ActualHeight > 1 ? ActualHeight : 220;
-            double desiredLeft = anchorCenterDip.X - w * 0.5;
-            double desiredTop = anchorTopDip - h - 6.0;
-
-            if (_viewModel.SelectedDisplay is { } display)
-            {
-                var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
-                    desiredLeft, desiredTop, w, h, display.Info, marginDip: 8.0);
-                Left = clampedLeft;
-                Top = clampedTop;
-            }
-            else
-            {
-                Left = desiredLeft;
-                Top = desiredTop;
-            }
+            double realW = ActualWidth > 1 ? ActualWidth : DesiredSize.Width;
+            double realH = ActualHeight > 1 ? ActualHeight : DesiredSize.Height;
+            ApplyAnchoredPosition(anchorCenterDip, anchorTopDip, realW, realH);
         }
 
         Activate();
         if (_hwnd != nint.Zero)
         {
             _overlayWindowService.SetTopMost(_hwnd, topMost: true);
+        }
+    }
+
+    private void ApplyAnchoredPosition(Point anchorCenterDip, double anchorTopDip, double width, double height)
+    {
+        double w = width > 1 ? width : 280;
+        double h = height > 1 ? height : 220;
+        double desiredLeft = anchorCenterDip.X - w * 0.5;
+        double desiredTop = anchorTopDip - h - 6.0;
+
+        if (_viewModel.SelectedDisplay is { } display)
+        {
+            var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
+                desiredLeft, desiredTop, w, h, display.Info, marginDip: 8.0);
+            Left = clampedLeft;
+            Top = clampedTop;
+        }
+        else
+        {
+            Left = desiredLeft;
+            Top = desiredTop;
         }
     }
 

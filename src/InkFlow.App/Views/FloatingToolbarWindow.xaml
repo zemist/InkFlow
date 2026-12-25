@@ -6,6 +6,7 @@
         xmlns:conv="clr-namespace:InkFlow.App.Converters"
         Title="InkFlow 工具栏"
         WindowStyle="None"
+        WindowStartupLocation="Manual"
         AllowsTransparency="True"
         Background="Transparent"
         ResizeMode="NoResize"

@@ -52,16 +52,23 @@ public partial class CanvasOverlayWindow : Window
     private double _panStartOffsetX;
     private double _panStartOffsetY;
 
+    private static readonly Brush SnappedAngleBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+    private static readonly Brush FreeAngleBorderBrush = new SolidColorBrush(Color.FromArgb(102, 255, 255, 255));
+
     // Selection & transform state
     private readonly HashSet<Guid> _selectedStrokeIds = [];
-    private bool _isMarqueeSelecting;
-    private Point _marqueeStartPoint;
+    private readonly List<StrokePoint> _lassoPoints = [];
+    private bool _isLassoSelecting;
     private bool _isDraggingSelection;
     private Point _selectionDragStart;
     private IReadOnlyList<StrokeData>? _selectionOriginalPageStrokes;
     private IReadOnlyList<StrokeData>? _selectionOriginalSelected;
     private StrokeBounds _selectionOriginalBounds;
     private string? _activeResizeHandle;
+    private bool _isRotatingSelection;
+    private StrokePoint _rotationCenter;
+    private double _rotationStartPointerAngle;
+    private double _currentRotationAngle;
 
     static CanvasOverlayWindow()
     {
@@ -72,6 +79,8 @@ public partial class CanvasOverlayWindow : Window
         SoftMintBrush.Freeze();
         BlackboardBrush.Freeze();
         ChalkGreenBrush.Freeze();
+        SnappedAngleBrush.Freeze();
+        FreeAngleBorderBrush.Freeze();
     }
 
     public CanvasOverlayWindow(
@@ -272,7 +281,7 @@ public partial class CanvasOverlayWindow : Window
         {
             ToolKind.Pan => Cursors.Hand,
             ToolKind.Shape => Cursors.Cross,
-            ToolKind.Select => Cursors.Arrow,
+            ToolKind.Select => Cursors.Cross,
             ToolKind.PointEraser => Cursors.None,
             _ => Cursors.Pen
         };
@@ -359,13 +368,15 @@ public partial class CanvasOverlayWindow : Window
         if (_viewModel.ActiveTool == ToolKind.Select)
         {
             ClearSelectionVisual();
-            _isMarqueeSelecting = true;
-            _marqueeStartPoint = e.GetPosition(MainInkCanvas);
-            Canvas.SetLeft(MarqueeSelectionRect, _marqueeStartPoint.X);
-            Canvas.SetTop(MarqueeSelectionRect, _marqueeStartPoint.Y);
-            MarqueeSelectionRect.Width = 0;
-            MarqueeSelectionRect.Height = 0;
-            MarqueeSelectionRect.Visibility = Visibility.Visible;
+            _isLassoSelecting = true;
+            var start = e.GetPosition(MainInkCanvas);
+            _lassoPoints.Clear();
+            _lassoPoints.Add(new StrokePoint(start.X, start.Y));
+
+            LassoSelectionFill.Points = new PointCollection { start };
+            LassoSelectionPath.Points = new PointCollection { start };
+            LassoSelectionFill.Visibility = Visibility.Visible;
+            LassoSelectionPath.Visibility = Visibility.Visible;
             MainInkCanvas.CaptureMouse();
             e.Handled = true;
             return;
@@ -407,22 +418,26 @@ public partial class CanvasOverlayWindow : Window
             return;
         }
 
-        if (_isMarqueeSelecting)
+        if (_isLassoSelecting)
         {
             var cur = e.GetPosition(MainInkCanvas);
-            double x = Math.Min(_marqueeStartPoint.X, cur.X);
-            double y = Math.Min(_marqueeStartPoint.Y, cur.Y);
-            double w = Math.Abs(cur.X - _marqueeStartPoint.X);
-            double h = Math.Abs(cur.Y - _marqueeStartPoint.Y);
-            Canvas.SetLeft(MarqueeSelectionRect, x);
-            Canvas.SetTop(MarqueeSelectionRect, y);
-            MarqueeSelectionRect.Width = w;
-            MarqueeSelectionRect.Height = h;
+            if (_lassoPoints.Count == 0 ||
+                double.Hypot(cur.X - _lassoPoints[^1].X, cur.Y - _lassoPoints[^1].Y) >= 4.0)
+            {
+                _lassoPoints.Add(new StrokePoint(cur.X, cur.Y));
+                LassoSelectionFill.Points.Add(cur);
+                LassoSelectionPath.Points.Add(cur);
 
-            // Real-time stroke glow preview while dragging selection!
-            var liveRect = new StrokeBounds(x, y, x + w, y + h);
-            var liveHits = StrokeTransformService.SelectByRectangle(_viewModel.ActiveSession.CurrentPage.Strokes, liveRect);
-            RenderSelectionHalo(liveHits);
+                // Real-time stroke glow preview while drawing freeform lasso!
+                if (_lassoPoints.Count >= 3)
+                {
+                    var liveHits = StrokeTransformService.SelectByLasso(
+                        _viewModel.ActiveSession.CurrentPage.Strokes,
+                        _lassoPoints);
+                    RenderSelectionHalo(liveHits);
+                }
+            }
+
             e.Handled = true;
             return;
         }
@@ -458,26 +473,33 @@ public partial class CanvasOverlayWindow : Window
             return;
         }
 
-        if (_isMarqueeSelecting)
+        if (_isLassoSelecting)
         {
-            _isMarqueeSelecting = false;
+            _isLassoSelecting = false;
             MainInkCanvas.ReleaseMouseCapture();
-            MarqueeSelectionRect.Visibility = Visibility.Collapsed;
+            LassoSelectionFill.Visibility = Visibility.Collapsed;
+            LassoSelectionPath.Visibility = Visibility.Collapsed;
 
             var end = e.GetPosition(MainInkCanvas);
-            var rect = new StrokeBounds(
-                Math.Min(_marqueeStartPoint.X, end.X),
-                Math.Min(_marqueeStartPoint.Y, end.Y),
-                Math.Max(_marqueeStartPoint.X, end.X),
-                Math.Max(_marqueeStartPoint.Y, end.Y));
-
-            if (rect.Width < 6 && rect.Height < 6)
+            if (_lassoPoints.Count == 0 ||
+                double.Hypot(end.X - _lassoPoints[^1].X, end.Y - _lassoPoints[^1].Y) >= 1.0)
             {
-                // Small tap selects nearest stroke within 14px box
-                rect = new StrokeBounds(end.X - 14, end.Y - 14, end.X + 14, end.Y + 14);
+                _lassoPoints.Add(new StrokePoint(end.X, end.Y));
             }
 
-            var hits = StrokeTransformService.SelectByRectangle(_viewModel.ActiveSession.CurrentPage.Strokes, rect);
+            IReadOnlyList<StrokeData> hits;
+            if (_lassoPoints.Count < 3 || IsTinyLassoTap(_lassoPoints))
+            {
+                // Single tap / tiny click selects strokes right under the pointer
+                var tapRect = new StrokeBounds(end.X - 14, end.Y - 14, end.X + 14, end.Y + 14);
+                hits = StrokeTransformService.SelectByRectangle(_viewModel.ActiveSession.CurrentPage.Strokes, tapRect);
+            }
+            else
+            {
+                hits = StrokeTransformService.SelectByLasso(_viewModel.ActiveSession.CurrentPage.Strokes, _lassoPoints);
+            }
+
+            _lassoPoints.Clear();
             SetSelectedStrokeIds(hits.Select(s => s.Id));
             e.Handled = true;
             return;
@@ -579,6 +601,28 @@ public partial class CanvasOverlayWindow : Window
 
     // ---- Selection Visuals & Transform Interactions ----
 
+    private static bool IsTinyLassoTap(IReadOnlyList<StrokePoint> points)
+    {
+        if (points.Count == 0)
+        {
+            return true;
+        }
+
+        double minX = double.PositiveInfinity;
+        double minY = double.PositiveInfinity;
+        double maxX = double.NegativeInfinity;
+        double maxY = double.NegativeInfinity;
+        foreach (var p in points)
+        {
+            if (p.X < minX) minX = p.X;
+            if (p.Y < minY) minY = p.Y;
+            if (p.X > maxX) maxX = p.X;
+            if (p.Y > maxY) maxY = p.Y;
+        }
+
+        return (maxX - minX) < 8.0 && (maxY - minY) < 8.0;
+    }
+
     private void SetSelectedStrokeIds(IEnumerable<Guid> ids)
     {
         _selectedStrokeIds.Clear();
@@ -594,8 +638,10 @@ public partial class CanvasOverlayWindow : Window
     {
         _selectedStrokeIds.Clear();
         SelectionHighlightInkCanvas.Strokes.Clear();
+        SelectionFrameRotateTransform.Angle = 0;
         SelectionFrameHost.Visibility = Visibility.Collapsed;
         SelectionActionBar.Visibility = Visibility.Collapsed;
+        RotationAngleBadge.Visibility = Visibility.Collapsed;
     }
 
     private void RenderSelectionHalo(IReadOnlyList<StrokeData> strokes)
@@ -630,14 +676,59 @@ public partial class CanvasOverlayWindow : Window
             .ToList();
     }
 
+    private void PositionSelectionFrame(StrokeBounds bounds)
+    {
+        const double pad = 10.0;
+        double width = Math.Max(28.0, bounds.Width + pad * 2);
+        double height = Math.Max(28.0, bounds.Height + pad * 2);
+        double left = bounds.CenterX - width * 0.5;
+        double top = bounds.CenterY - height * 0.5;
+
+        Canvas.SetLeft(SelectionFrameHost, left);
+        Canvas.SetTop(SelectionFrameHost, top);
+        SelectionFrameHost.Width = width;
+        SelectionFrameHost.Height = height;
+
+        // Flip rotation handle below the selection if too close to the top edge
+        bool flipHandleBottom = top < 54.0;
+        if (flipHandleBottom)
+        {
+            RotationHandleContainer.VerticalAlignment = VerticalAlignment.Bottom;
+            RotationHandleContainer.Margin = new Thickness(0, 0, 0, -46);
+            RotationHandleStem.VerticalAlignment = VerticalAlignment.Top;
+            RotationHandleStem.Margin = new Thickness(0, -20, 0, 0);
+        }
+        else
+        {
+            RotationHandleContainer.VerticalAlignment = VerticalAlignment.Top;
+            RotationHandleContainer.Margin = new Thickness(0, -46, 0, 0);
+            RotationHandleStem.VerticalAlignment = VerticalAlignment.Bottom;
+            RotationHandleStem.Margin = new Thickness(0, 0, 0, -20);
+        }
+
+        double barLeft = Math.Max(12.0, left);
+        double barTop = flipHandleBottom ? top + height + 54.0 : top + height + 12.0;
+        if (ActualHeight > 200 && barTop + 50.0 > ActualHeight - 90.0)
+        {
+            barTop = flipHandleBottom
+                ? Math.Max(12.0, top + height + 54.0)
+                : Math.Max(12.0, top - 96.0);
+        }
+
+        Canvas.SetLeft(SelectionActionBar, barLeft);
+        Canvas.SetTop(SelectionActionBar, barTop);
+    }
+
     private void RefreshSelectionVisualFromSession()
     {
         var selected = GetCurrentlySelectedStrokes();
         if (selected.Count == 0 || _viewModel.ActiveTool != ToolKind.Select)
         {
             SelectionHighlightInkCanvas.Strokes.Clear();
+            SelectionFrameRotateTransform.Angle = 0;
             SelectionFrameHost.Visibility = Visibility.Collapsed;
             SelectionActionBar.Visibility = Visibility.Collapsed;
+            RotationAngleBadge.Visibility = Visibility.Collapsed;
             return;
         }
 
@@ -650,27 +741,9 @@ public partial class CanvasOverlayWindow : Window
             return;
         }
 
-        const double pad = 10.0;
-        double left = bounds.MinX - pad;
-        double top = bounds.MinY - pad;
-        double width = Math.Max(28.0, bounds.Width + pad * 2);
-        double height = Math.Max(28.0, bounds.Height + pad * 2);
-
-        Canvas.SetLeft(SelectionFrameHost, left);
-        Canvas.SetTop(SelectionFrameHost, top);
-        SelectionFrameHost.Width = width;
-        SelectionFrameHost.Height = height;
+        SelectionFrameRotateTransform.Angle = 0;
+        PositionSelectionFrame(bounds);
         SelectionFrameHost.Visibility = Visibility.Visible;
-
-        double barLeft = Math.Max(12.0, left);
-        double barTop = top + height + 10.0;
-        if (barTop + 50.0 > ActualHeight - 90.0)
-        {
-            barTop = Math.Max(12.0, top - 52.0);
-        }
-
-        Canvas.SetLeft(SelectionActionBar, barLeft);
-        Canvas.SetTop(SelectionActionBar, barTop);
         SelectionActionBar.Visibility = Visibility.Visible;
     }
 
@@ -687,6 +760,7 @@ public partial class CanvasOverlayWindow : Window
         _selectionOriginalPageStrokes = _viewModel.ActiveSession.CurrentPage.Strokes.ToList();
         _selectionOriginalSelected = selected;
         _selectionOriginalBounds = StrokeTransformService.ComputeBounds(selected);
+        SelectionActionBar.Visibility = Visibility.Collapsed;
         SelectionFrameBorder.CaptureMouse();
         e.Handled = true;
     }
@@ -726,6 +800,10 @@ public partial class CanvasOverlayWindow : Window
             var moved = StrokeTransformService.Translate(_selectionOriginalSelected, dx, dy, preserveIds: true);
             CommitSelectionReplacement(moved, "移动选中笔迹");
         }
+        else
+        {
+            RefreshSelectionVisualFromSession();
+        }
 
         _selectionOriginalPageStrokes = null;
         _selectionOriginalSelected = null;
@@ -745,6 +823,7 @@ public partial class CanvasOverlayWindow : Window
         _selectionOriginalPageStrokes = _viewModel.ActiveSession.CurrentPage.Strokes.ToList();
         _selectionOriginalSelected = selected;
         _selectionOriginalBounds = StrokeTransformService.ComputeBounds(selected);
+        SelectionActionBar.Visibility = Visibility.Collapsed;
         ((FrameworkElement)sender).CaptureMouse();
         e.Handled = true;
     }
@@ -777,6 +856,146 @@ public partial class CanvasOverlayWindow : Window
         _selectionOriginalPageStrokes = null;
         _selectionOriginalSelected = null;
         e.Handled = true;
+    }
+
+    private void OnRotateHandleMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        var selected = GetCurrentlySelectedStrokes();
+        if (selected.Count == 0)
+        {
+            return;
+        }
+
+        var bounds = StrokeTransformService.ComputeBounds(selected);
+        if (bounds.IsEmpty)
+        {
+            return;
+        }
+
+        _isRotatingSelection = true;
+        _selectionOriginalPageStrokes = _viewModel.ActiveSession.CurrentPage.Strokes.ToList();
+        _selectionOriginalSelected = selected;
+        _selectionOriginalBounds = bounds;
+        _rotationCenter = new StrokePoint(bounds.CenterX, bounds.CenterY);
+
+        var startPt = e.GetPosition(MainInkCanvas);
+        _rotationStartPointerAngle = Math.Atan2(startPt.Y - _rotationCenter.Y, startPt.X - _rotationCenter.X) * 180.0 / Math.PI;
+        _currentRotationAngle = 0.0;
+
+        SelectionActionBar.Visibility = Visibility.Collapsed;
+        UpdateRotationAngleBadge(startPt, 0.0, isSnapped: true);
+        RotationAngleBadge.Visibility = Visibility.Visible;
+
+        RotationHandle.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnRotateHandleMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isRotatingSelection || _selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
+        {
+            return;
+        }
+
+        var cur = e.GetPosition(MainInkCanvas);
+        double curPointerAngle = Math.Atan2(cur.Y - _rotationCenter.Y, cur.X - _rotationCenter.X) * 180.0 / Math.PI;
+        double rawDelta = curPointerAngle - _rotationStartPointerAngle;
+
+        bool bypassSnap = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+        double angle;
+        bool isSnapped;
+        if (bypassSnap)
+        {
+            angle = NormalizeAngle(rawDelta);
+            isSnapped = false;
+        }
+        else
+        {
+            (angle, isSnapped) = StrokeTransformService.SnapRotationAngle(rawDelta, thresholdDegrees: 2.5);
+        }
+
+        _currentRotationAngle = angle;
+
+        var rotated = StrokeTransformService.Rotate(_selectionOriginalSelected, _rotationCenter, angle, preserveIds: true);
+        var merged = MergeStrokeReplacements(_selectionOriginalPageStrokes, rotated);
+        _isSyncingFromSession = true;
+        try
+        {
+            MainInkCanvas.Strokes = WpfStrokeMapper.ToStrokeCollection(merged);
+            RenderSelectionHalo(rotated);
+        }
+        finally
+        {
+            _isSyncingFromSession = false;
+        }
+
+        // Smoothly spin the dashed frame and handles around the exact selection center
+        SelectionFrameRotateTransform.Angle = angle;
+        UpdateRotationAngleBadge(cur, angle, isSnapped);
+        e.Handled = true;
+    }
+
+    private void OnRotateHandleMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isRotatingSelection || _selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
+        {
+            return;
+        }
+
+        _isRotatingSelection = false;
+        RotationHandle.ReleaseMouseCapture();
+        RotationAngleBadge.Visibility = Visibility.Collapsed;
+        SelectionFrameRotateTransform.Angle = 0;
+
+        if (Math.Abs(_currentRotationAngle) > 0.2)
+        {
+            var rotated = StrokeTransformService.Rotate(
+                _selectionOriginalSelected,
+                _rotationCenter,
+                _currentRotationAngle,
+                preserveIds: true);
+            CommitSelectionReplacement(rotated, $"旋转笔迹 ({Math.Round(_currentRotationAngle)}°)");
+        }
+        else
+        {
+            RefreshSelectionVisualFromSession();
+        }
+
+        _selectionOriginalPageStrokes = null;
+        _selectionOriginalSelected = null;
+        e.Handled = true;
+    }
+
+    private void UpdateRotationAngleBadge(Point pointerPos, double angleDegrees, bool isSnapped)
+    {
+        int rounded = (int)Math.Round(angleDegrees);
+        if (rounded == -180) rounded = 180;
+        RotationAngleText.Text = $"{rounded}°";
+        RotationAngleText.Foreground = isSnapped ? SnappedAngleBrush : Brushes.White;
+        RotationAngleBadge.BorderBrush = isSnapped ? SnappedAngleBrush : FreeAngleBorderBrush;
+
+        double left = pointerPos.X + 20.0;
+        double top = pointerPos.Y - 14.0;
+        if (ActualWidth > 100)
+        {
+            left = Math.Clamp(left, 8.0, ActualWidth - 68.0);
+        }
+
+        if (ActualHeight > 100)
+        {
+            top = Math.Clamp(top, 8.0, ActualHeight - 40.0);
+        }
+
+        Canvas.SetLeft(RotationAngleBadge, left);
+        Canvas.SetTop(RotationAngleBadge, top);
+    }
+
+    private static double NormalizeAngle(double degrees)
+    {
+        double normalized = degrees % 360.0;
+        if (normalized > 180.0) normalized -= 360.0;
+        if (normalized <= -180.0) normalized += 360.0;
+        return normalized;
     }
 
     private IReadOnlyList<StrokeData> ComputeScaledSelection(Point current, string handle)
@@ -823,13 +1042,7 @@ public partial class CanvasOverlayWindow : Window
         var b = StrokeTransformService.ComputeBounds(transformed);
         if (!b.IsEmpty)
         {
-            const double pad = 10.0;
-            Canvas.SetLeft(SelectionFrameHost, b.MinX - pad);
-            Canvas.SetTop(SelectionFrameHost, b.MinY - pad);
-            SelectionFrameHost.Width = Math.Max(28.0, b.Width + pad * 2);
-            SelectionFrameHost.Height = Math.Max(28.0, b.Height + pad * 2);
-            Canvas.SetLeft(SelectionActionBar, Math.Max(12.0, b.MinX - pad));
-            Canvas.SetTop(SelectionActionBar, b.MaxY + pad + 10.0);
+            PositionSelectionFrame(b);
         }
     }
 
@@ -859,21 +1072,6 @@ public partial class CanvasOverlayWindow : Window
         }
 
         return merged;
-    }
-
-    private void OnSelectionRotateLeftClick(object sender, RoutedEventArgs e) => ApplyImmediateSelectionRotation(-15.0);
-    private void OnSelectionRotateRightClick(object sender, RoutedEventArgs e) => ApplyImmediateSelectionRotation(15.0);
-
-    private void ApplyImmediateSelectionRotation(double degrees)
-    {
-        var selected = GetCurrentlySelectedStrokes();
-        if (selected.Count == 0) return;
-
-        var b = StrokeTransformService.ComputeBounds(selected);
-        var rotated = StrokeTransformService.Rotate(selected, new StrokePoint(b.CenterX, b.CenterY), degrees, preserveIds: true);
-        _selectionOriginalPageStrokes = _viewModel.ActiveSession.CurrentPage.Strokes.ToList();
-        CommitSelectionReplacement(rotated, degrees < 0 ? "左转笔迹" : "右转笔迹");
-        _selectionOriginalPageStrokes = null;
     }
 
     private void OnSelectionFlipHClick(object sender, RoutedEventArgs e)

@@ -93,6 +93,45 @@ public class V2FeaturesTests
     }
 
     [Fact]
+    public void StrokeTransformService_SelectByLasso_CatchesEnclosedPointsAndCrossingLineSegments()
+    {
+        // Stroke inside the lasso
+        var inside = new StrokeData(Guid.NewGuid(), [new StrokePoint(110, 110), new StrokePoint(120, 120)], DrawingStyle.DefaultPen);
+        // Long straight line whose endpoints are OUTSIDE the lasso, but segment crosses through the middle
+        var crossing = new StrokeData(Guid.NewGuid(), [new StrokePoint(0, 120), new StrokePoint(300, 120)], DrawingStyle.DefaultPen);
+        // Far away stroke
+        var farAway = new StrokeData(Guid.NewGuid(), [new StrokePoint(400, 400), new StrokePoint(450, 450)], DrawingStyle.DefaultPen);
+
+        StrokePoint[] lasso =
+        [
+            new(100, 100),
+            new(150, 100),
+            new(150, 150),
+            new(100, 150)
+        ];
+
+        var hits = StrokeTransformService.SelectByLasso([inside, crossing, farAway], lasso);
+        Assert.Equal(2, hits.Count);
+        Assert.Contains(hits, s => s.Id == inside.Id);
+        Assert.Contains(hits, s => s.Id == crossing.Id);
+    }
+
+    [Theory]
+    [InlineData(29.0, 30.0, true)]
+    [InlineData(-46.5, -45.0, true)]
+    [InlineData(88.2, 90.0, true)]
+    [InlineData(178.5, 180.0, true)]
+    [InlineData(-178.5, 180.0, true)]
+    [InlineData(17.0, 17.0, false)]
+    public void StrokeTransformService_SnapRotationAngle_SnapsCommonAnglesAndKeepsFreeAngles(
+        double raw, double expected, bool expectSnapped)
+    {
+        var (angle, snapped) = StrokeTransformService.SnapRotationAngle(raw);
+        Assert.Equal(expectSnapped, snapped);
+        Assert.Equal(expected, angle, precision: 5);
+    }
+
+    [Fact]
     public void FileCustomStampRepository_SaveListInstantiateDelete_RoundTripsCleanly()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"inkflow-stamps-{Guid.NewGuid():N}");

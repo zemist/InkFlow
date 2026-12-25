@@ -174,7 +174,7 @@
 
                 <!-- Select Tool -->
                 <Button x:Name="SelectButton" Style="{StaticResource ToolbarButtonStyle}"
-                        Command="{Binding SelectSelectToolCommand}" ToolTip="选择工具：实时高亮框选笔迹，拖动、缩放、旋转、翻转或存为图案">
+                        Command="{Binding SelectSelectToolCommand}" ToolTip="选择工具：自由划线圈选笔迹（实时高亮），可拖动、缩放、拖手柄旋转、翻转或存为图案">
                     <StackPanel>
                         <Path Width="17" Height="17" Stretch="Uniform" Stroke="White" StrokeThickness="1.8" StrokeDashArray="2,1.5" HorizontalAlignment="Center"
                               Data="M3,3 H15 V15 H3 Z" />

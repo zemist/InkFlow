@@ -80,20 +80,53 @@ public static class StrokeTransformService
             return [];
         }
 
+        double polyMinX = double.PositiveInfinity;
+        double polyMinY = double.PositiveInfinity;
+        double polyMaxX = double.NegativeInfinity;
+        double polyMaxY = double.NegativeInfinity;
+        foreach (var p in polygon)
+        {
+            if (p.X < polyMinX) polyMinX = p.X;
+            if (p.Y < polyMinY) polyMinY = p.Y;
+            if (p.X > polyMaxX) polyMaxX = p.X;
+            if (p.Y > polyMaxY) polyMaxY = p.Y;
+        }
+
+        var polyBounds = new StrokeBounds(polyMinX, polyMinY, polyMaxX, polyMaxY);
         var selected = new List<StrokeData>();
         foreach (var stroke in strokes)
         {
-            foreach (var pt in stroke.Points)
+            if (StrokeIntersectsLasso(stroke, polygon, polyBounds))
             {
-                if (IsPointInPolygon(pt, polygon))
-                {
-                    selected.Add(stroke);
-                    break;
-                }
+                selected.Add(stroke);
             }
         }
 
         return selected;
+    }
+
+    private static readonly double[] CommonSnapAngles =
+        [-180, -150, -135, -120, -90, -60, -45, -30, 0, 30, 45, 60, 90, 120, 135, 150, 180];
+
+    public static (double AngleDegrees, bool IsSnapped) SnapRotationAngle(
+        double rawDegrees,
+        double thresholdDegrees = 2.5)
+    {
+        // Normalize to (-180, 180]
+        double normalized = rawDegrees % 360.0;
+        if (normalized > 180.0) normalized -= 360.0;
+        if (normalized <= -180.0) normalized += 360.0;
+
+        foreach (double target in CommonSnapAngles)
+        {
+            if (Math.Abs(normalized - target) <= thresholdDegrees)
+            {
+                double snapped = target == -180 ? 180 : target;
+                return (snapped, true);
+            }
+        }
+
+        return (normalized, false);
     }
 
     public static IReadOnlyList<StrokeData> Translate(
@@ -260,6 +293,78 @@ public static class StrokeTransformService
         tMax = Math.Min(tMax, t2);
         return tMin <= tMax;
     }
+
+    private static bool StrokeIntersectsLasso(
+        StrokeData stroke,
+        IReadOnlyList<StrokePoint> polygon,
+        StrokeBounds polyBounds)
+    {
+        if (stroke.Points.Count == 0)
+        {
+            return false;
+        }
+
+        // Fast AABB rejection: skip strokes completely outside the lasso bounding box
+        if (!StrokeIntersectsRect(stroke, polyBounds))
+        {
+            return false;
+        }
+
+        foreach (var pt in stroke.Points)
+        {
+            if (IsPointInPolygon(pt, polygon))
+            {
+                return true;
+            }
+        }
+
+        // Also catch straight segments (e.g., long arrows, axes, triangles) that cross the lasso boundary
+        for (int s = 0; s < stroke.Points.Count - 1; s++)
+        {
+            var a = stroke.Points[s];
+            var b = stroke.Points[s + 1];
+            int prev = polygon.Count - 1;
+            for (int i = 0; i < polygon.Count; i++)
+            {
+                if (SegmentsIntersect(a, b, polygon[prev], polygon[i]))
+                {
+                    return true;
+                }
+
+                prev = i;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool SegmentsIntersect(StrokePoint a, StrokePoint b, StrokePoint c, StrokePoint d)
+    {
+        double o1 = Cross(a, b, c);
+        double o2 = Cross(a, b, d);
+        double o3 = Cross(c, d, a);
+        double o4 = Cross(c, d, b);
+
+        if (((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) &&
+            ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0)))
+        {
+            return true;
+        }
+
+        const double eps = 1e-9;
+        if (Math.Abs(o1) <= eps && IsOnSegment(a, b, c)) return true;
+        if (Math.Abs(o2) <= eps && IsOnSegment(a, b, d)) return true;
+        if (Math.Abs(o3) <= eps && IsOnSegment(c, d, a)) return true;
+        if (Math.Abs(o4) <= eps && IsOnSegment(c, d, b)) return true;
+        return false;
+    }
+
+    private static double Cross(StrokePoint o, StrokePoint a, StrokePoint b)
+        => (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
+
+    private static bool IsOnSegment(StrokePoint a, StrokePoint b, StrokePoint p)
+        => p.X >= Math.Min(a.X, b.X) - 1e-9 && p.X <= Math.Max(a.X, b.X) + 1e-9 &&
+           p.Y >= Math.Min(a.Y, b.Y) - 1e-9 && p.Y <= Math.Max(a.Y, b.Y) + 1e-9;
 
     private static bool IsPointInPolygon(StrokePoint pt, IReadOnlyList<StrokePoint> polygon)
     {

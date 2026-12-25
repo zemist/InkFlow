@@ -76,17 +76,28 @@
                          Stroke="White"
                          StrokeThickness="1.5" />
 
-                <!-- Drag-to-Select Marquee Outline (subtle dashed line, no heavy blue block) -->
-                <Rectangle x:Name="MarqueeSelectionRect"
-                           Visibility="Collapsed"
-                           IsHitTestVisible="False"
-                           Fill="#0A38BDF8"
-                           Stroke="#AA0284C7"
-                           StrokeThickness="1.2"
-                           StrokeDashArray="4,3" />
+                <!-- Freeform Lasso Selection Trail (translucent enclosed shade + crisp dashed curve) -->
+                <Polygon x:Name="LassoSelectionFill"
+                         Visibility="Collapsed"
+                         IsHitTestVisible="False"
+                         Fill="#1438BDF8"
+                         Stroke="Transparent" />
+                <Polyline x:Name="LassoSelectionPath"
+                          Visibility="Collapsed"
+                          IsHitTestVisible="False"
+                          Stroke="#CC0284C7"
+                          StrokeThickness="2"
+                          StrokeDashArray="5,3"
+                          StrokeLineJoin="Round"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round" />
 
-                <!-- Subtle Invisible Drag Area + Minimal Corner Handles (no ugly opaque blue rectangle) -->
-                <Grid x:Name="SelectionFrameHost" Visibility="Collapsed">
+                <!-- Subtle Invisible Drag Area + Minimal Corner Handles + Smooth Rotation Handle -->
+                <Grid x:Name="SelectionFrameHost" Visibility="Collapsed" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform>
+                        <RotateTransform x:Name="SelectionFrameRotateTransform" Angle="0" />
+                    </Grid.RenderTransform>
+
                     <Rectangle x:Name="SelectionFrameBorder"
                                Fill="#01000000"
                                Stroke="#660284C7"
@@ -96,6 +107,48 @@
                                MouseLeftButtonDown="OnSelectionFrameMouseDown"
                                MouseMove="OnSelectionFrameMouseMove"
                                MouseLeftButtonUp="OnSelectionFrameMouseUp" />
+
+                    <!-- Smooth Interactive Rotation Handle (stem + circular rotate knob, flips to bottom if near top edge) -->
+                    <Grid x:Name="RotationHandleContainer"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Top"
+                          Margin="0,-46,0,0">
+                        <Rectangle x:Name="RotationHandleStem"
+                                   Width="1.5"
+                                   Height="22"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Bottom"
+                                   Margin="0,0,0,-20"
+                                   Fill="#AA0284C7"
+                                   IsHitTestVisible="False" />
+                        <Border x:Name="RotationHandle"
+                                Width="28"
+                                Height="28"
+                                CornerRadius="14"
+                                Background="White"
+                                BorderBrush="#0284C7"
+                                BorderThickness="2"
+                                Cursor="Hand"
+                                ToolTip="按住拖动可自由旋转（靠近 30°/45°/90° 自动吸附，按住 Alt 可关闭吸附）"
+                                MouseLeftButtonDown="OnRotateHandleMouseDown"
+                                MouseMove="OnRotateHandleMouseMove"
+                                MouseLeftButtonUp="OnRotateHandleMouseUp">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="6" ShadowDepth="1" Opacity="0.25" Color="Black" />
+                            </Border.Effect>
+                            <Viewbox Width="15" Height="15" IsHitTestVisible="False">
+                                <Canvas Width="24" Height="24">
+                                    <Path Data="M19.5,12 A7.5,7.5 0 1,1 16.8,6.2"
+                                          Stroke="#0284C7"
+                                          StrokeThickness="2.4"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round" />
+                                    <Polygon Points="19,3.5 18.8,9 13.8,7.2"
+                                             Fill="#0284C7" />
+                                </Canvas>
+                            </Viewbox>
+                        </Border>
+                    </Grid>
 
                     <!-- 4 Compact Corner Resize Handles -->
                     <Ellipse x:Name="HandleTL" Width="13" Height="13" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-6.5,-6.5,0,0"
@@ -112,6 +165,22 @@
                              MouseLeftButtonDown="OnResizeHandleMouseDown" MouseMove="OnResizeHandleMouseMove" MouseLeftButtonUp="OnResizeHandleMouseUp" />
                 </Grid>
 
+                <!-- Live Rotation Angle Pill (stays upright while rotating) -->
+                <Border x:Name="RotationAngleBadge"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False"
+                        Background="#EB181C24"
+                        BorderBrush="#66FFFFFF"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="8,3">
+                    <TextBlock x:Name="RotationAngleText"
+                               Text="0°"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="White" />
+                </Border>
+
                 <!-- Floating Action Bar for Selected Strokes -->
                 <Border x:Name="SelectionActionBar"
                         Visibility="Collapsed"
@@ -124,10 +193,6 @@
                         <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.4" Color="Black" />
                     </Border.Effect>
                     <StackPanel Orientation="Horizontal">
-                        <Button Content="↺ 左转" Click="OnSelectionRotateLeftClick" Height="34" Padding="10,0" Margin="2,0"
-                                Background="#26FFFFFF" Foreground="White" BorderThickness="0" Cursor="Hand" />
-                        <Button Content="↻ 右转" Click="OnSelectionRotateRightClick" Height="34" Padding="10,0" Margin="2,0"
-                                Background="#26FFFFFF" Foreground="White" BorderThickness="0" Cursor="Hand" />
                         <Button Content="⇄ 水平翻" Click="OnSelectionFlipHClick" Height="34" Padding="10,0" Margin="2,0"
                                 Background="#26FFFFFF" Foreground="White" BorderThickness="0" Cursor="Hand" />
                         <Button Content="⇅ 垂直翻" Click="OnSelectionFlipVClick" Height="34" Padding="10,0" Margin="2,0"

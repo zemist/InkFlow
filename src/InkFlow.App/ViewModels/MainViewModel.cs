@@ -409,7 +409,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void SelectSelectTool()
     {
         ActiveTool = ToolKind.Select;
-        StatusMessage = "选择模式（拖框选中笔迹可移动、旋转、翻转或存为图案）";
+        StatusMessage = "选择模式（自由划线圈选笔迹，拖动顶部圆柄可自由旋转）";
     }
 
     [RelayCommand]

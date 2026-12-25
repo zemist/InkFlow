@@ -182,7 +182,10 @@ public class V2FeaturesTests
                 WhiteboardBackground = BoardBackground.SoftMint,
                 WhiteboardPaperPattern = BoardPaperPattern.Grid,
                 EraserDiameterDip = 52.0,
-                ShapeAlignmentEnabled = true
+                ShapeAlignmentEnabled = true,
+                LaserColorHex = "#FF22C55E",
+                LaserHoldSeconds = 2.0,
+                LaserThickness = 12.0
             };
             svc.Save(custom);
 
@@ -191,6 +194,9 @@ public class V2FeaturesTests
             Assert.Equal(BoardPaperPattern.Grid, loaded.WhiteboardPaperPattern);
             Assert.Equal(52.0, loaded.EraserDiameterDip);
             Assert.True(loaded.ShapeAlignmentEnabled);
+            Assert.Equal("#FF22C55E", loaded.LaserColorHex);
+            Assert.Equal(2.0, loaded.LaserHoldSeconds, precision: 3);
+            Assert.Equal(12.0, loaded.LaserThickness, precision: 3);
 
             File.WriteAllText(tempPath, "{ broken json");
             Assert.Equal(BoardBackground.WarmYellow, svc.Load().WhiteboardBackground);

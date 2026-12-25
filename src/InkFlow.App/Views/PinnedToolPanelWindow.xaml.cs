@@ -110,12 +110,16 @@ public partial class PinnedToolPanelWindow : Window
                 TitleText.Text = "荧光笔";
                 HighlighterSection.Visibility = Visibility.Visible;
                 break;
+            case PinnedPanelKind.Laser:
+                TitleText.Text = "激光笔";
+                LaserSection.Visibility = Visibility.Visible;
+                break;
             case PinnedPanelKind.Shape:
                 TitleText.Text = "图形与图案";
                 ShapeSection.Visibility = Visibility.Visible;
                 break;
             case PinnedPanelKind.Eraser:
-                TitleText.Text = "橡皮与清屏";
+                TitleText.Text = "橡皮";
                 EraserSection.Visibility = Visibility.Visible;
                 break;
         }
@@ -213,6 +217,16 @@ public partial class PinnedToolPanelWindow : Window
         }
     }
 
+    private void OnSelectLaserColorClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ColorRgba color })
+        {
+            _viewModel.LaserColor = color;
+            _viewModel.SelectLaserPointerCommand.Execute(null);
+            HideIfNotPinned();
+        }
+    }
+
     private void OnSelectShapeTileClick(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: ShapeKind kind })
@@ -242,12 +256,6 @@ public partial class PinnedToolPanelWindow : Window
     {
         _viewModel.UseStrokeEraser = true;
         _viewModel.SelectEraserCommand.Execute(null);
-        HideIfNotPinned();
-    }
-
-    private void OnClearPageClick(object sender, RoutedEventArgs e)
-    {
-        _viewModel.ClearPageCommand.Execute(null);
         HideIfNotPinned();
     }
 

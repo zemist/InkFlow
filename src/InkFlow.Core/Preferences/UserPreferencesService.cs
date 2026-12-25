@@ -14,6 +14,9 @@ public sealed record UserPreferences
     public bool UseStrokeEraser { get; init; }
     public double EraserDiameterDip { get; init; } = 36.0;
     public bool ShapeAlignmentEnabled { get; init; }
+    public string LaserColorHex { get; init; } = "#FFFF3B30";
+    public double LaserHoldSeconds { get; init; } = 1.2;
+    public double LaserThickness { get; init; } = 9.0;
     public string? LastDisplayId { get; init; }
 }
 
@@ -57,7 +60,9 @@ public sealed class JsonUserPreferencesService : IUserPreferencesService
             {
                 PenThickness = Math.Clamp(loaded.PenThickness, 1.0, 30.0),
                 HighlighterThickness = Math.Clamp(loaded.HighlighterThickness, 8.0, 60.0),
-                EraserDiameterDip = Math.Clamp(loaded.EraserDiameterDip, 14.0, 120.0)
+                EraserDiameterDip = Math.Clamp(loaded.EraserDiameterDip, 14.0, 120.0),
+                LaserHoldSeconds = Math.Clamp(loaded.LaserHoldSeconds, 0.5, 3.5),
+                LaserThickness = Math.Clamp(loaded.LaserThickness, 4.0, 24.0)
             };
         }
         catch

@@ -82,6 +82,7 @@ public partial class FloatingToolbarWindow : Window
             or nameof(MainViewModel.IsSelectTool)
             or nameof(MainViewModel.IsPenTool)
             or nameof(MainViewModel.IsHighlighterTool)
+            or nameof(MainViewModel.IsLaserPointerTool)
             or nameof(MainViewModel.IsEraserTool)
             or nameof(MainViewModel.IsShapeTool)
             or nameof(MainViewModel.IsPanTool))
@@ -95,9 +96,10 @@ public partial class FloatingToolbarWindow : Window
         SetActiveTag(PointerButton, _viewModel.IsPointerTool);
         SetActiveTag(SelectButton, _viewModel.IsSelectTool);
         SetActiveTag(PenButton, _viewModel.IsPenTool);
-        SetActiveTag(HighlighterButton, _viewModel.IsHighlighterTool);
+        SetActiveTag(LaserButton, _viewModel.IsLaserPointerTool);
         SetActiveTag(ShapeButton, _viewModel.IsShapeTool);
         SetActiveTag(EraserButton, _viewModel.IsEraserTool);
+        SetActiveTag(MoreButton, _viewModel.IsHighlighterTool);
         ModeToggleButton.Tag = _viewModel.IsWhiteboardMode ? "ExitBoard" : null;
         SetActiveTag(PanButton, _viewModel.IsPanTool);
     }
@@ -200,11 +202,11 @@ public partial class FloatingToolbarWindow : Window
         else CloseAllPopups();
     }
 
-    private void OnHighlighterButtonClick(object sender, RoutedEventArgs e)
+    private void OnLaserButtonClick(object sender, RoutedEventArgs e)
     {
-        bool wasHi = _viewModel.IsHighlighterTool;
-        _viewModel.SelectHighlighterCommand.Execute(null);
-        if (wasHi) RequestToolPanel(PinnedPanelKind.Highlighter, HighlighterButton);
+        bool wasLaser = _viewModel.IsLaserPointerTool;
+        _viewModel.SelectLaserPointerCommand.Execute(null);
+        if (wasLaser) RequestToolPanel(PinnedPanelKind.Laser, LaserButton);
         else CloseAllPopups();
     }
 
@@ -221,9 +223,24 @@ public partial class FloatingToolbarWindow : Window
         else CloseAllPopups();
     }
 
+    private void OnMoreHighlighterButtonClick(object sender, RoutedEventArgs e)
+    {
+        _viewModel.SelectHighlighterCommand.Execute(null);
+        CloseAllPopups();
+    }
+
+    private void OnMoreHighlighterColorClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: Core.Models.ColorRgba color })
+        {
+            _viewModel.PenColor = color;
+            _viewModel.SelectHighlighterCommand.Execute(null);
+            CloseAllPopups();
+        }
+    }
+
     private void OnBackgroundButtonClick(object sender, RoutedEventArgs e) => TogglePopup(BackgroundPopup);
     private void OnPageListButtonClick(object sender, RoutedEventArgs e) => TogglePopup(PageListPopup);
-    private void OnDisplayButtonClick(object sender, RoutedEventArgs e) => TogglePopup(DisplayPopup);
     private void OnMoreButtonClick(object sender, RoutedEventArgs e) => TogglePopup(MorePopup);
     private void OnPopupActionCompleted(object sender, RoutedEventArgs e) => CloseAllPopups();
 
@@ -238,7 +255,6 @@ public partial class FloatingToolbarWindow : Window
     {
         BackgroundPopup.IsOpen = false;
         PageListPopup.IsOpen = false;
-        DisplayPopup.IsOpen = false;
         MorePopup.IsOpen = false;
     }
 

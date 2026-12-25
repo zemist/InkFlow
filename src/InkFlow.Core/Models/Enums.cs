@@ -11,6 +11,7 @@ public enum ToolKind
     Pointer,
     Pen,
     Highlighter,
+    LaserPointer,
     PointEraser,
     StrokeEraser,
     Shape,

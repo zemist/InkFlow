@@ -32,6 +32,7 @@ public enum PinnedPanelKind
 {
     Pen,
     Highlighter,
+    Laser,
     Shape,
     Eraser
 }
@@ -89,6 +90,15 @@ public sealed partial class MainViewModel : ObservableObject
             new ColorPresetItem("白", ColorRgba.White, "#FAFAFA")
         ];
 
+        LaserColorPresets =
+        [
+            new ColorPresetItem("激光红", new ColorRgba(255, 59, 48, 255), "#FF3B30"),
+            new ColorPresetItem("激光绿", new ColorRgba(34, 197, 94, 255), "#22C55E"),
+            new ColorPresetItem("激光蓝", new ColorRgba(56, 189, 248, 255), "#38BDF8"),
+            new ColorPresetItem("激光橙", new ColorRgba(249, 115, 22, 255), "#F97316"),
+            new ColorPresetItem("激光紫", new ColorRgba(168, 85, 247, 255), "#A855F7")
+        ];
+
         ShapeOptions =
         [
             new ShapeOptionItem(ShapeKind.Line, "直线", "横线 / 线段", "M3,19 L21,5"),
@@ -115,6 +125,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     public IReadOnlyList<ColorPresetItem> ColorPresets { get; }
+    public IReadOnlyList<ColorPresetItem> LaserColorPresets { get; }
     public IReadOnlyList<ShapeOptionItem> ShapeOptions { get; }
     public ObservableCollection<DisplayOptionItem> Displays { get; }
     public ObservableCollection<CustomStamp> CustomStamps { get; }
@@ -138,6 +149,7 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsPointerTool))]
     [NotifyPropertyChangedFor(nameof(IsPenTool))]
     [NotifyPropertyChangedFor(nameof(IsHighlighterTool))]
+    [NotifyPropertyChangedFor(nameof(IsLaserPointerTool))]
     [NotifyPropertyChangedFor(nameof(IsEraserTool))]
     [NotifyPropertyChangedFor(nameof(IsShapeTool))]
     [NotifyPropertyChangedFor(nameof(IsSelectTool))]
@@ -159,6 +171,15 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     private double _highlighterThickness = 24.0;
+
+    [ObservableProperty]
+    private ColorRgba _laserColor = new(255, 59, 48, 255);
+
+    [ObservableProperty]
+    private double _laserHoldSeconds = 1.2;
+
+    [ObservableProperty]
+    private double _laserThickness = 9.0;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(EraserModeLabel))]
@@ -198,6 +219,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsPointerTool => ActiveTool == ToolKind.Pointer;
     public bool IsPenTool => ActiveTool == ToolKind.Pen;
     public bool IsHighlighterTool => ActiveTool == ToolKind.Highlighter;
+    public bool IsLaserPointerTool => ActiveTool == ToolKind.LaserPointer;
     public bool IsEraserTool => ActiveTool is ToolKind.PointEraser or ToolKind.StrokeEraser;
     public bool IsShapeTool => ActiveTool == ToolKind.Shape;
     public bool IsSelectTool => ActiveTool == ToolKind.Select;
@@ -286,13 +308,29 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnPenColorChanged(ColorRgba value)
     {
-        if (ActiveTool is ToolKind.Pointer or ToolKind.PointEraser or ToolKind.StrokeEraser or ToolKind.Select or ToolKind.Pan)
+        if (ActiveTool is ToolKind.Pointer or ToolKind.PointEraser or ToolKind.StrokeEraser or ToolKind.Select or ToolKind.Pan or ToolKind.LaserPointer)
         {
             ActiveTool = ToolKind.Pen;
         }
 
         SavePreferences();
         ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    partial void OnLaserColorChanged(ColorRgba value)
+    {
+        SavePreferences();
+        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    partial void OnLaserHoldSecondsChanged(double value)
+    {
+        SavePreferences();
+    }
+
+    partial void OnLaserThicknessChanged(double value)
+    {
+        SavePreferences();
     }
 
     partial void OnPenThicknessChanged(double value)
@@ -396,6 +434,13 @@ public sealed partial class MainViewModel : ObservableObject
     {
         ActiveTool = ToolKind.Highlighter;
         StatusMessage = "荧光笔";
+    }
+
+    [RelayCommand]
+    private void SelectLaserPointer()
+    {
+        ActiveTool = ToolKind.LaserPointer;
+        StatusMessage = "激光笔（划动临时发光指引，松手后自动消失）";
     }
 
     [RelayCommand]
@@ -757,6 +802,17 @@ public sealed partial class MainViewModel : ObservableObject
             UseStrokeEraser = prefs.UseStrokeEraser;
             EraserDiameterDip = prefs.EraserDiameterDip;
             ShapeAlignmentEnabled = prefs.ShapeAlignmentEnabled;
+            try
+            {
+                LaserColor = ColorRgba.FromHex(prefs.LaserColorHex);
+            }
+            catch
+            {
+                LaserColor = new ColorRgba(255, 59, 48, 255);
+            }
+
+            LaserHoldSeconds = prefs.LaserHoldSeconds;
+            LaserThickness = prefs.LaserThickness;
         }
         finally
         {
@@ -786,6 +842,9 @@ public sealed partial class MainViewModel : ObservableObject
                 UseStrokeEraser = UseStrokeEraser,
                 EraserDiameterDip = EraserDiameterDip,
                 ShapeAlignmentEnabled = ShapeAlignmentEnabled,
+                LaserColorHex = LaserColor.ToHex(),
+                LaserHoldSeconds = LaserHoldSeconds,
+                LaserThickness = LaserThickness,
                 LastDisplayId = SelectedDisplay?.Info.Id
             });
         }

@@ -4,9 +4,6 @@ using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Shapes;
-using System.Windows.Threading;
 using InkFlow.App.Adapters;
 using InkFlow.App.Services;
 using InkFlow.App.ViewModels;
@@ -73,18 +70,6 @@ public partial class CanvasOverlayWindow : Window
     private double _rotationStartPointerAngle;
     private double _currentRotationAngle;
 
-    // Ephemeral Laser Pointer state (never saved to page strokes or Undo stack)
-    private sealed class LaserTrail
-    {
-        public required Canvas Host { get; init; }
-        public required PointCollection Points { get; init; }
-        public DispatcherTimer? HoldTimer { get; set; }
-        public bool IsFading { get; set; }
-    }
-
-    private LaserTrail? _activeLaserTrail;
-    private readonly List<LaserTrail> _fadingLaserTrails = [];
-
     static CanvasOverlayWindow()
     {
         HitCatchTransparentBrush.Freeze();
@@ -122,8 +107,8 @@ public partial class CanvasOverlayWindow : Window
 
         SourceInitialized += OnSourceInitialized;
         KeyDown += OnWindowKeyDown;
-        Deactivated += (_, _) => EndActiveLaserTrail();
-        LostMouseCapture += (_, _) => EndActiveLaserTrail();
+        Deactivated += (_, _) => LaserOverlay.EndActiveTrail();
+        LostMouseCapture += (_, _) => LaserOverlay.EndActiveTrail();
         Closed += OnWindowClosed;
     }
 
@@ -196,12 +181,11 @@ public partial class CanvasOverlayWindow : Window
 
         if (_viewModel.ActiveTool != ToolKind.LaserPointer)
         {
-            ClearLaserTrails();
-            LaserHoverDot.Visibility = Visibility.Collapsed;
+            LaserOverlay.ClearAll();
         }
         else
         {
-            SyncLaserHoverDotBrush();
+            LaserOverlay.ConfigureStyle(GetLaserMediaColor(), _viewModel.LaserThickness);
         }
 
         SyncStrokesFromSession();
@@ -387,8 +371,9 @@ public partial class CanvasOverlayWindow : Window
         if (_viewModel.ActiveTool == ToolKind.LaserPointer)
         {
             var pos = e.GetPosition(MainInkCanvas);
-            UpdateLaserHoverDotPosition(pos);
-            StartLaserTrail(pos);
+            LaserOverlay.ConfigureStyle(GetLaserMediaColor(), _viewModel.LaserThickness);
+            LaserOverlay.UpdateHoverDot(pos);
+            LaserOverlay.StartTrail(pos, _viewModel.LaserHoldSeconds);
             MainInkCanvas.CaptureMouse();
             e.Handled = true;
             return;
@@ -452,19 +437,12 @@ public partial class CanvasOverlayWindow : Window
         if (_viewModel.ActiveTool == ToolKind.LaserPointer && !_isPalmEraseOverride)
         {
             var pos = e.GetPosition(MainInkCanvas);
-            UpdateLaserHoverDotPosition(pos);
-            if (_activeLaserTrail is not null)
+            LaserOverlay.UpdateHoverDot(pos);
+            if (LaserOverlay.HasActiveTrail)
             {
-                AppendLaserTrailPoint(pos);
-                e.Handled = true;
-                return;
+                LaserOverlay.AppendPoint(pos);
             }
-        }
 
-        if (_activeLaserTrail is not null)
-        {
-            EndActiveLaserTrail();
-            MainInkCanvas.ReleaseMouseCapture();
             e.Handled = true;
             return;
         }
@@ -525,9 +503,9 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnCanvasPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (_activeLaserTrail is not null)
+        if (LaserOverlay.HasActiveTrail)
         {
-            EndActiveLaserTrail();
+            LaserOverlay.EndActiveTrail();
             MainInkCanvas.ReleaseMouseCapture();
             e.Handled = true;
             return;
@@ -600,164 +578,14 @@ public partial class CanvasOverlayWindow : Window
             EraserCircleIndicator.Visibility = Visibility.Collapsed;
         }
 
-        LaserHoverDot.Visibility = Visibility.Collapsed;
-        EndActiveLaserTrail();
+        LaserOverlay.HideHoverDot();
+        LaserOverlay.EndActiveTrail();
     }
-
-    // ---- Ephemeral Laser Pointer Rendering ----
 
     private Color GetLaserMediaColor()
     {
         var c = _viewModel.LaserColor;
         return Color.FromRgb(c.R, c.G, c.B);
-    }
-
-    private void SyncLaserHoverDotBrush()
-    {
-        var brush = new SolidColorBrush(GetLaserMediaColor());
-        brush.Freeze();
-        LaserHoverOuter.Fill = brush;
-        LaserHoverMid.Fill = brush;
-    }
-
-    private void UpdateLaserHoverDotPosition(Point pos)
-    {
-        SyncLaserHoverDotBrush();
-        Canvas.SetLeft(LaserHoverDot, pos.X - LaserHoverDot.Width * 0.5);
-        Canvas.SetTop(LaserHoverDot, pos.Y - LaserHoverDot.Height * 0.5);
-        LaserHoverDot.Visibility = Visibility.Visible;
-    }
-
-    private void StartLaserTrail(Point start)
-    {
-        EndActiveLaserTrail();
-
-        var color = GetLaserMediaColor();
-        var colorBrush = new SolidColorBrush(color);
-        colorBrush.Freeze();
-
-        double highlightWidth = Math.Clamp(_viewModel.LaserThickness, 4.0, 24.0);
-        double coreWidth = Math.Clamp(highlightWidth * 0.38, 2.5, 6.0);
-
-        var host = new Canvas { IsHitTestVisible = false };
-        var points = new PointCollection { start };
-
-        // Three-layer glowing laser beam (outer soft glow + mid glow + bright white core)
-        host.Children.Add(CreateLaserPolyline(points, colorBrush, highlightWidth * 2.2, 0.18));
-        host.Children.Add(CreateLaserPolyline(points, colorBrush, highlightWidth, 0.48));
-        host.Children.Add(CreateLaserPolyline(points, Brushes.White, coreWidth, 0.95));
-
-        // Add glowing tip dot at the start point so even a single tap shines clearly
-        double dotOuter = highlightWidth * 2.0;
-        var tapOuter = new Ellipse { Width = dotOuter, Height = dotOuter, Fill = colorBrush, Opacity = 0.25, IsHitTestVisible = false };
-        Canvas.SetLeft(tapOuter, start.X - dotOuter * 0.5);
-        Canvas.SetTop(tapOuter, start.Y - dotOuter * 0.5);
-        host.Children.Add(tapOuter);
-
-        var tapCore = new Ellipse { Width = coreWidth + 2, Height = coreWidth + 2, Fill = Brushes.White, Opacity = 0.95, IsHitTestVisible = false };
-        Canvas.SetLeft(tapCore, start.X - (coreWidth + 2) * 0.5);
-        Canvas.SetTop(tapCore, start.Y - (coreWidth + 2) * 0.5);
-        host.Children.Add(tapCore);
-
-        LaserPointerCanvas.Children.Add(host);
-        _activeLaserTrail = new LaserTrail { Host = host, Points = points };
-    }
-
-    private static Polyline CreateLaserPolyline(PointCollection points, Brush stroke, double thickness, double opacity)
-        => new()
-        {
-            Points = points,
-            Stroke = stroke,
-            StrokeThickness = thickness,
-            Opacity = opacity,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round,
-            IsHitTestVisible = false
-        };
-
-    private void AppendLaserTrailPoint(Point pos)
-    {
-        if (_activeLaserTrail is null)
-        {
-            return;
-        }
-
-        var pts = _activeLaserTrail.Points;
-        if (pts.Count > 0)
-        {
-            var last = pts[^1];
-            double dx = pos.X - last.X;
-            double dy = pos.Y - last.Y;
-            if (dx * dx + dy * dy < 6.25)
-            {
-                return;
-            }
-        }
-
-        pts.Add(pos);
-    }
-
-    private void EndActiveLaserTrail()
-    {
-        if (_activeLaserTrail is null)
-        {
-            return;
-        }
-
-        var trail = _activeLaserTrail;
-        _activeLaserTrail = null;
-        if (trail.IsFading)
-        {
-            return;
-        }
-
-        trail.IsFading = true;
-        _fadingLaserTrails.Add(trail);
-
-        double holdSeconds = Math.Clamp(_viewModel.LaserHoldSeconds, 0.5, 3.5);
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(holdSeconds) };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            FadeAndRemoveLaserTrail(trail);
-        };
-        trail.HoldTimer = timer;
-        timer.Start();
-    }
-
-    private void FadeAndRemoveLaserTrail(LaserTrail trail)
-    {
-        var anim = new DoubleAnimation(1.0, 0.0, new Duration(TimeSpan.FromSeconds(0.55)));
-        anim.Completed += (_, _) =>
-        {
-            trail.Host.Children.Clear();
-            LaserPointerCanvas.Children.Remove(trail.Host);
-            _fadingLaserTrails.Remove(trail);
-        };
-        trail.Host.BeginAnimation(OpacityProperty, anim);
-    }
-
-    private void ClearLaserTrails()
-    {
-        if (_activeLaserTrail is not null)
-        {
-            _activeLaserTrail.HoldTimer?.Stop();
-            _activeLaserTrail.Host.Children.Clear();
-            LaserPointerCanvas.Children.Remove(_activeLaserTrail.Host);
-            _activeLaserTrail = null;
-        }
-
-        foreach (var trail in _fadingLaserTrails.ToList())
-        {
-            trail.HoldTimer?.Stop();
-            trail.Host.BeginAnimation(OpacityProperty, null);
-            trail.Host.Children.Clear();
-            LaserPointerCanvas.Children.Remove(trail.Host);
-        }
-
-        _fadingLaserTrails.Clear();
-        LaserPointerCanvas.Children.Clear();
     }
 
     private void OnCanvasPreviewStylusUp(object sender, StylusEventArgs e)
@@ -1379,13 +1207,11 @@ public partial class CanvasOverlayWindow : Window
             var prevFrameVis = SelectionFrameHost.Visibility;
             var prevBarVis = SelectionActionBar.Visibility;
             var prevHaloVis = SelectionHighlightInkCanvas.Visibility;
-            var prevLaserVis = LaserPointerCanvas.Visibility;
-            var prevLaserDotVis = LaserHoverDot.Visibility;
+            var prevLaserVis = LaserOverlay.Visibility;
             SelectionFrameHost.Visibility = Visibility.Collapsed;
             SelectionActionBar.Visibility = Visibility.Collapsed;
             SelectionHighlightInkCanvas.Visibility = Visibility.Collapsed;
-            LaserPointerCanvas.Visibility = Visibility.Collapsed;
-            LaserHoverDot.Visibility = Visibility.Collapsed;
+            LaserOverlay.Visibility = Visibility.Collapsed;
 
             double scale = _viewModel.SelectedDisplay?.Info.SafeScaleFactor ?? 1.0;
             _pngExportService.ExportElementToPng(RootCanvasHost, path, scale);
@@ -1393,8 +1219,7 @@ public partial class CanvasOverlayWindow : Window
             SelectionFrameHost.Visibility = prevFrameVis;
             SelectionActionBar.Visibility = prevBarVis;
             SelectionHighlightInkCanvas.Visibility = prevHaloVis;
-            LaserPointerCanvas.Visibility = prevLaserVis;
-            LaserHoverDot.Visibility = prevLaserDotVis;
+            LaserOverlay.Visibility = prevLaserVis;
             _viewModel.StatusMessage = $"已导出图片：{System.IO.Path.GetFileName(path)}";
         }
         catch (Exception ex)
@@ -1437,7 +1262,7 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
-        ClearLaserTrails();
+        LaserOverlay.ClearAll();
         _hwndSource?.RemoveHook(WndProc);
         _viewModel.ActiveCanvasRefreshRequested -= OnActiveCanvasRefreshRequested;
         _viewModel.TargetDisplayChanged -= OnTargetDisplayChanged;

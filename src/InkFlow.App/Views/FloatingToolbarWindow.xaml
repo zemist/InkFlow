@@ -361,16 +361,6 @@
                         Command="{Binding ToggleCollapseCommand}" ToolTip="收起工具栏">
                     <TextBlock Text="▾" FontSize="15" Foreground="#94A3B8" />
                 </Button>
-
-                <!-- Always-Visible Exit Software Button -->
-                <Button Style="{StaticResource ToolbarButtonStyle}" MinWidth="42"
-                        Command="{Binding ExitAppCommand}" ToolTip="退出 InkFlow 软件">
-                    <StackPanel>
-                        <Path Width="16" Height="16" Stretch="Uniform" Stroke="#FCA5A5" StrokeThickness="2" HorizontalAlignment="Center"
-                              Data="M12,2 V11 M6.6,5.2 A8,8 0 1 0 17.4,5.2" />
-                        <TextBlock Text="退出" Style="{StaticResource ToolbarLabelStyle}" Foreground="#FCA5A5" />
-                    </StackPanel>
-                </Button>
             </StackPanel>
         </Border>
 
@@ -532,9 +522,19 @@
                         <Button Style="{StaticResource PopupItemButtonStyle}" Content="🖼️ 导出当前页 PNG"
                                 Command="{Binding ExportPngCommand}" Click="OnPopupActionCompleted" />
 
-                        <Border Height="1" Background="#24FFFFFF" Margin="0,6,0,4" />
+                        <Border Height="1" Background="#24FFFFFF" Margin="0,8,0,6" />
+                        <Button Style="{StaticResource PopupItemButtonStyle}"
+                                Background="#28EF4444"
+                                Command="{Binding ExitAppCommand}" Click="OnPopupActionCompleted">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Width="14" Height="14" Stretch="Uniform" Stroke="#FCA5A5" StrokeThickness="2" Margin="0,0,8,0"
+                                      Data="M12,2 V11 M6.6,5.2 A8,8 0 1 0 17.4,5.2" />
+                                <TextBlock Text="退出 InkFlow" Foreground="#FECACA" FontWeight="SemiBold" FontSize="12.5" />
+                            </StackPanel>
+                        </Button>
+
                         <TextBlock Text="{Binding StatusMessage}" Foreground="#93C5FD" FontSize="10.5"
-                                   TextTrimming="CharacterEllipsis" Margin="4,2,4,0" />
+                                   TextTrimming="CharacterEllipsis" Margin="4,8,4,0" />
                     </StackPanel>
                 </ScrollViewer>
             </Border>

@@ -56,21 +56,12 @@
                        EditingMode="None"
                        IsHitTestVisible="False" />
 
-            <!-- Ephemeral Glowing Laser Pointer Layer (never saved to strokes or PNG) -->
-            <Canvas x:Name="LaserPointerCanvas"
-                    IsHitTestVisible="False" />
+            <!-- Ephemeral Vsync-Paced Glowing Laser Pointer Layer (never saved to strokes or PNG) -->
+            <controls:LaserOverlayElement x:Name="LaserOverlay"
+                                          IsHitTestVisible="False" />
 
             <!-- Live Interaction Overlay (Background MUST stay null so empty space passes clicks to MainInkCanvas) -->
             <Canvas x:Name="InteractionOverlayCanvas">
-                <!-- Live Laser Pointer Hover Tip -->
-                <Grid x:Name="LaserHoverDot"
-                      Width="26" Height="26"
-                      Visibility="Collapsed"
-                      IsHitTestVisible="False">
-                    <Ellipse x:Name="LaserHoverOuter" Width="26" Height="26" Fill="#FF3B30" Opacity="0.22" />
-                    <Ellipse x:Name="LaserHoverMid" Width="14" Height="14" Fill="#FF3B30" Opacity="0.62" />
-                    <Ellipse Width="6" Height="6" Fill="White" />
-                </Grid>
                 <!-- Range Eraser Circle Indicator -->
                 <Ellipse x:Name="EraserCircleIndicator"
                          Visibility="Collapsed"

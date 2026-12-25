@@ -134,6 +134,15 @@ public partial class PinnedToolPanelWindow : Window
         }
     }
 
+    private void OnSelectPenColorClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ColorRgba color })
+        {
+            _viewModel.PenColor = color;
+            _viewModel.SelectPenCommand.Execute(null);
+        }
+    }
+
     private void OnSelectHighlighterColorClick(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: ColorRgba color })

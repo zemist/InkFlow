@@ -50,8 +50,8 @@
                        EditingMode="None"
                        IsHitTestVisible="False" />
 
-            <!-- Live Interaction Overlay (Range Eraser Circle, Circle Center Dot, Marquee Rect, Selection Box) -->
-            <Canvas x:Name="InteractionOverlayCanvas" Background="Transparent">
+            <!-- Live Interaction Overlay (Background must be null so empty space passes clicks straight to MainInkCanvas) -->
+            <Canvas x:Name="InteractionOverlayCanvas">
                 <!-- Range Eraser Circle Indicator -->
                 <Ellipse x:Name="EraserCircleIndicator"
                          Visibility="Collapsed"

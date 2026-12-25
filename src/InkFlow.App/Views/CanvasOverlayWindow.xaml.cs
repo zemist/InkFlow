@@ -263,6 +263,11 @@ public partial class CanvasOverlayWindow : Window
             _ => InkCanvasEditingMode.Ink
         };
 
+        MainInkCanvas.UseCustomCursor = _viewModel.ActiveTool is ToolKind.PointEraser
+            or ToolKind.Pan
+            or ToolKind.Shape
+            or ToolKind.Select;
+
         MainInkCanvas.Cursor = _viewModel.ActiveTool switch
         {
             ToolKind.Pan => Cursors.Hand,

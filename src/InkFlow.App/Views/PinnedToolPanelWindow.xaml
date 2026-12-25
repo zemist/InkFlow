@@ -85,8 +85,8 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Button Width="30" Height="30" Margin="3" Cursor="Hand"
-                                    Command="{Binding DataContext.SelectColorCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                    CommandParameter="{Binding Color}"
+                                    Click="OnSelectPenColorClick"
+                                    Tag="{Binding Color}"
                                     ToolTip="{Binding Name}">
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">

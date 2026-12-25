@@ -14,7 +14,7 @@ namespace InkFlow.App.ViewModels;
 
 public sealed record ColorPresetItem(string Name, ColorRgba Color, string Hex);
 
-public sealed record ShapeOptionItem(ShapeKind Kind, string Label, string ShortHint);
+public sealed record ShapeOptionItem(ShapeKind Kind, string Label, string ShortHint, string IconData);
 
 public sealed record DisplayOptionItem(
     DisplayInfo Info,
@@ -91,17 +91,17 @@ public sealed partial class MainViewModel : ObservableObject
 
         ShapeOptions =
         [
-            new ShapeOptionItem(ShapeKind.Line, "直线 / 横线", "基础线段"),
-            new ShapeOptionItem(ShapeKind.DashedLine, "虚线", "法线 / 辅助线"),
-            new ShapeOptionItem(ShapeKind.Arrow, "实线箭头", "力的图示 / 光线"),
-            new ShapeOptionItem(ShapeKind.DashedArrow, "虚线箭头", "虚像延长线"),
-            new ShapeOptionItem(ShapeKind.DoubleArrow, "双向箭头", "标注长度距离"),
-            new ShapeOptionItem(ShapeKind.Rectangle, "矩形", "滑块 / 木块"),
-            new ShapeOptionItem(ShapeKind.RightTriangle, "直角三角形", "物理斜面"),
-            new ShapeOptionItem(ShapeKind.CircleFromCenter, "圆 (圆心→圆周)", "滑轮 / 小球"),
-            new ShapeOptionItem(ShapeKind.Ellipse, "椭圆", "自由椭圆"),
-            new ShapeOptionItem(ShapeKind.FirstQuadrantAxes, "第一象限坐标", "v-t / I-U 图像"),
-            new ShapeOptionItem(ShapeKind.CoordinatePlane, "四象限坐标系", "平面直角坐标")
+            new ShapeOptionItem(ShapeKind.Line, "直线", "横线 / 线段", "M3,19 L21,5"),
+            new ShapeOptionItem(ShapeKind.DashedLine, "虚线", "法线 / 辅助线", "M3,19 L7,16 M10,13.5 L14,10.5 M17,8 L21,5"),
+            new ShapeOptionItem(ShapeKind.Arrow, "箭头", "力的图示 / 光线", "M3,19 L20,6 M14,5 L20,6 L18,12"),
+            new ShapeOptionItem(ShapeKind.DashedArrow, "虚箭头", "虚像延长线", "M3,19 L7,16 M10,13.5 L14,10.5 M17,8 L20,6 M14,5 L20,6 L18,12"),
+            new ShapeOptionItem(ShapeKind.DoubleArrow, "双箭头", "标注长度距离", "M4,12 L20,12 M8,8 L4,12 L8,16 M16,8 L20,12 L16,16"),
+            new ShapeOptionItem(ShapeKind.Rectangle, "矩形", "滑块 / 木块", "M4,6 H20 V18 H4 Z"),
+            new ShapeOptionItem(ShapeKind.RightTriangle, "斜面", "直角三角形", "M5,5 V19 H20 Z"),
+            new ShapeOptionItem(ShapeKind.CircleFromCenter, "圆", "圆心→圆周（滑轮）", "M12,4 A8,8 0 1 0 12,20 A8,8 0 1 0 12,4 M11.5,11.5 A0.6,0.6 0 1 0 12.5,11.5 A0.6,0.6 0 1 0 11.5,11.5"),
+            new ShapeOptionItem(ShapeKind.Ellipse, "椭圆", "自由椭圆", "M12,6 A9,6 0 1 0 12,18 A9,6 0 1 0 12,6"),
+            new ShapeOptionItem(ShapeKind.FirstQuadrantAxes, "一象限", "v-t / I-U 图像", "M5,19 H21 M18,16.5 L21,19 L18,21.5 M5,19 V3 M2.5,6 L5,3 L7.5,6"),
+            new ShapeOptionItem(ShapeKind.CoordinatePlane, "坐标系", "四象限平面坐标", "M2,12 H22 M19,9.5 L22,12 L19,14.5 M12,22 V2 M9.5,5 L12,2 L14.5,5")
         ];
 
         Displays = [];

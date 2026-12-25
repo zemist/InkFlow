@@ -412,10 +412,17 @@ public partial class CanvasOverlayWindow : Window
             var cur = e.GetPosition(MainInkCanvas);
             double x = Math.Min(_marqueeStartPoint.X, cur.X);
             double y = Math.Min(_marqueeStartPoint.Y, cur.Y);
+            double w = Math.Abs(cur.X - _marqueeStartPoint.X);
+            double h = Math.Abs(cur.Y - _marqueeStartPoint.Y);
             Canvas.SetLeft(MarqueeSelectionRect, x);
             Canvas.SetTop(MarqueeSelectionRect, y);
-            MarqueeSelectionRect.Width = Math.Abs(cur.X - _marqueeStartPoint.X);
-            MarqueeSelectionRect.Height = Math.Abs(cur.Y - _marqueeStartPoint.Y);
+            MarqueeSelectionRect.Width = w;
+            MarqueeSelectionRect.Height = h;
+
+            // Real-time stroke glow preview while dragging selection!
+            var liveRect = new StrokeBounds(x, y, x + w, y + h);
+            var liveHits = StrokeTransformService.SelectByRectangle(_viewModel.ActiveSession.CurrentPage.Strokes, liveRect);
+            RenderSelectionHalo(liveHits);
             e.Handled = true;
             return;
         }
@@ -586,8 +593,29 @@ public partial class CanvasOverlayWindow : Window
     private void ClearSelectionVisual()
     {
         _selectedStrokeIds.Clear();
+        SelectionHighlightInkCanvas.Strokes.Clear();
         SelectionFrameHost.Visibility = Visibility.Collapsed;
         SelectionActionBar.Visibility = Visibility.Collapsed;
+    }
+
+    private void RenderSelectionHalo(IReadOnlyList<StrokeData> strokes)
+    {
+        if (strokes.Count == 0)
+        {
+            SelectionHighlightInkCanvas.Strokes.Clear();
+            return;
+        }
+
+        var haloCollection = new StrokeCollection();
+        var haloColor = new ColorRgba(56, 189, 248, 125); // Soft sky-blue glow halo
+        foreach (var s in strokes)
+        {
+            var haloStyle = new DrawingStyle(haloColor, s.Style.Thickness + 10.0, IsHighlighter: false);
+            var haloStroke = WpfStrokeMapper.ToWpfStroke(s with { Style = haloStyle });
+            haloCollection.Add(haloStroke);
+        }
+
+        SelectionHighlightInkCanvas.Strokes = haloCollection;
     }
 
     private IReadOnlyList<StrokeData> GetCurrentlySelectedStrokes()
@@ -607,10 +635,13 @@ public partial class CanvasOverlayWindow : Window
         var selected = GetCurrentlySelectedStrokes();
         if (selected.Count == 0 || _viewModel.ActiveTool != ToolKind.Select)
         {
+            SelectionHighlightInkCanvas.Strokes.Clear();
             SelectionFrameHost.Visibility = Visibility.Collapsed;
             SelectionActionBar.Visibility = Visibility.Collapsed;
             return;
         }
+
+        RenderSelectionHalo(selected);
 
         var bounds = StrokeTransformService.ComputeBounds(selected);
         if (bounds.IsEmpty)
@@ -782,6 +813,7 @@ public partial class CanvasOverlayWindow : Window
         try
         {
             MainInkCanvas.Strokes = WpfStrokeMapper.ToStrokeCollection(merged);
+            RenderSelectionHalo(transformed);
         }
         finally
         {
@@ -813,7 +845,13 @@ public partial class CanvasOverlayWindow : Window
         IReadOnlyList<StrokeData> originalPage,
         IReadOnlyList<StrokeData> replacements)
     {
-        var map = replacements.ToDictionary(s => s.Id);
+        // Defensive against duplicate IDs (e.g., from legacy documents or split strokes).
+        var map = new Dictionary<Guid, StrokeData>(replacements.Count);
+        foreach (var r in replacements)
+        {
+            map[r.Id] = r;
+        }
+
         var merged = new List<StrokeData>(originalPage.Count);
         foreach (var stroke in originalPage)
         {
@@ -915,14 +953,17 @@ public partial class CanvasOverlayWindow : Window
         {
             var prevFrameVis = SelectionFrameHost.Visibility;
             var prevBarVis = SelectionActionBar.Visibility;
+            var prevHaloVis = SelectionHighlightInkCanvas.Visibility;
             SelectionFrameHost.Visibility = Visibility.Collapsed;
             SelectionActionBar.Visibility = Visibility.Collapsed;
+            SelectionHighlightInkCanvas.Visibility = Visibility.Collapsed;
 
             double scale = _viewModel.SelectedDisplay?.Info.SafeScaleFactor ?? 1.0;
             _pngExportService.ExportElementToPng(RootCanvasHost, path, scale);
 
             SelectionFrameHost.Visibility = prevFrameVis;
             SelectionActionBar.Visibility = prevBarVis;
+            SelectionHighlightInkCanvas.Visibility = prevHaloVis;
             _viewModel.StatusMessage = $"已导出图片：{System.IO.Path.GetFileName(path)}";
         }
         catch (Exception ex)

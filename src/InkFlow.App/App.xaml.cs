@@ -16,7 +16,7 @@ namespace InkFlow.App;
 
 public partial class App : Application
 {
-    private readonly Dictionary<PinnedPanelKind, PinnedToolPanelWindow> _pinnedPanels = [];
+    private readonly Dictionary<PinnedPanelKind, PinnedToolPanelWindow> _toolPanels = [];
     private ServiceProvider? _serviceProvider;
     private CanvasOverlayWindow? _canvasWindow;
     private FloatingToolbarWindow? _toolbarWindow;
@@ -42,10 +42,10 @@ public partial class App : Application
 
         var viewModel = _serviceProvider.GetRequiredService<MainViewModel>();
         viewModel.ExitRequested += (_, _) => RequestShutdown();
-        viewModel.TogglePinPanelRequested += OnTogglePinPanelRequested;
 
         _canvasWindow = _serviceProvider.GetRequiredService<CanvasOverlayWindow>();
         _toolbarWindow = _serviceProvider.GetRequiredService<FloatingToolbarWindow>();
+        _toolbarWindow.ToolPanelToggleRequested += OnToolPanelToggleRequested;
 
         _canvasWindow.Closed += (_, _) => RequestShutdown();
         _toolbarWindow.Closed += (_, _) => RequestShutdown();
@@ -58,31 +58,41 @@ public partial class App : Application
         _toolbarWindow.Activate();
     }
 
-    private void OnTogglePinPanelRequested(object? sender, PinnedPanelKind kind)
+    private void OnToolPanelToggleRequested(object? sender, ToolPanelAnchorRequest request)
     {
         if (_serviceProvider is null || _canvasWindow is null)
         {
             return;
         }
 
-        if (_pinnedPanels.TryGetValue(kind, out var existing))
+        // Hide other unpinned panels so only one transient panel is open at a time.
+        foreach (var (otherKind, otherPanel) in _toolPanels)
         {
-            existing.Close();
-            _pinnedPanels.Remove(kind);
+            if (otherKind != request.Kind)
+            {
+                otherPanel.HideIfNotPinned();
+            }
+        }
+
+        if (!_toolPanels.TryGetValue(request.Kind, out var panel))
+        {
+            panel = new PinnedToolPanelWindow(
+                request.Kind,
+                _serviceProvider.GetRequiredService<MainViewModel>(),
+                _serviceProvider.GetRequiredService<IOverlayWindowService>())
+            {
+                Owner = _canvasWindow
+            };
+            _toolPanels[request.Kind] = panel;
+        }
+
+        if (panel.IsVisible && !panel.IsPinned)
+        {
+            panel.Hide();
             return;
         }
 
-        var panel = new PinnedToolPanelWindow(
-            kind,
-            _serviceProvider.GetRequiredService<MainViewModel>(),
-            _serviceProvider.GetRequiredService<IOverlayWindowService>())
-        {
-            Owner = _canvasWindow
-        };
-
-        panel.Closed += (_, _) => _pinnedPanels.Remove(kind);
-        _pinnedPanels[kind] = panel;
-        panel.Show();
+        panel.ShowAnchoredAbove(request.AnchorCenterDip, request.AnchorTopDip);
     }
 
     private void RequestShutdown()
@@ -98,7 +108,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        foreach (var panel in _pinnedPanels.Values.ToList())
+        foreach (var panel in _toolPanels.Values.ToList())
         {
             if (panel.IsLoaded)
             {
@@ -106,7 +116,7 @@ public partial class App : Application
             }
         }
 
-        _pinnedPanels.Clear();
+        _toolPanels.Clear();
 
         if (_toolbarWindow is { IsLoaded: true })
         {

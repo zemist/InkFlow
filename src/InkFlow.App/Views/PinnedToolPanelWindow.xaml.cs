@@ -2,18 +2,28 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using InkFlow.App.ViewModels;
 using InkFlow.Core.Models;
+using InkFlow.Core.Stamps;
 using InkFlow.Platform.Displays;
 using InkFlow.Platform.Windowing;
 
 namespace InkFlow.App.Views;
 
+/// <summary>
+/// Unified floating tool panel window for Pen, Highlighter, Shapes/Stamps, and Eraser.
+/// Toggling Pin ON/OFF NEVER moves the window — it simply changes whether the panel stays open
+/// like an independent draggable window or auto-hides after picking / losing focus.
+/// </summary>
 public partial class PinnedToolPanelWindow : Window
 {
     private readonly MainViewModel _viewModel;
     private readonly IOverlayWindowService _overlayWindowService;
     private nint _hwnd;
+    private bool _isPinned;
+    private bool _hasBeenManuallyPositioned;
+    private DateTime _lastAutoHideUtc = DateTime.MinValue;
 
     public PinnedToolPanelWindow(
         PinnedPanelKind panelKind,
@@ -28,33 +38,84 @@ public partial class PinnedToolPanelWindow : Window
         DataContext = _viewModel;
 
         ConfigureSection(panelKind);
+        UpdatePinVisual();
 
         _viewModel.TargetDisplayChanged += OnTargetDisplayChanged;
         SourceInitialized += OnSourceInitialized;
-        Loaded += (_, _) => DockToEdgeOfCurrentDisplay();
+        Deactivated += OnWindowDeactivated;
         Closed += (_, _) => _viewModel.TargetDisplayChanged -= OnTargetDisplayChanged;
     }
 
     public PinnedPanelKind PanelKind { get; }
+    public bool IsPinned => _isPinned;
+
+    public void ShowAnchoredAbove(Point anchorCenterDip, double anchorTopDip)
+    {
+        if (!_isPinned && !IsVisible && (DateTime.UtcNow - _lastAutoHideUtc).TotalMilliseconds < 220)
+        {
+            return;
+        }
+
+        if (!IsVisible)
+        {
+            Show();
+        }
+
+        if (!_hasBeenManuallyPositioned && !_isPinned)
+        {
+            UpdateLayout();
+            double w = ActualWidth > 1 ? ActualWidth : 280;
+            double h = ActualHeight > 1 ? ActualHeight : 220;
+            double desiredLeft = anchorCenterDip.X - w * 0.5;
+            double desiredTop = anchorTopDip - h - 6.0;
+
+            if (_viewModel.SelectedDisplay is { } display)
+            {
+                var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
+                    desiredLeft, desiredTop, w, h, display.Info, marginDip: 8.0);
+                Left = clampedLeft;
+                Top = clampedTop;
+            }
+            else
+            {
+                Left = desiredLeft;
+                Top = desiredTop;
+            }
+        }
+
+        Activate();
+        if (_hwnd != nint.Zero)
+        {
+            _overlayWindowService.SetTopMost(_hwnd, topMost: true);
+        }
+    }
+
+    public void HideIfNotPinned()
+    {
+        if (!_isPinned && IsVisible)
+        {
+            Hide();
+        }
+    }
 
     private void ConfigureSection(PinnedPanelKind kind)
     {
         switch (kind)
         {
             case PinnedPanelKind.Pen:
-                TitleText.Text = "固定 · 画笔";
+                TitleText.Text = "画笔";
                 PenSection.Visibility = Visibility.Visible;
                 break;
             case PinnedPanelKind.Highlighter:
-                TitleText.Text = "固定 · 荧光笔";
+                TitleText.Text = "荧光笔";
                 HighlighterSection.Visibility = Visibility.Visible;
                 break;
             case PinnedPanelKind.Shape:
-                TitleText.Text = "固定 · 图形与图案";
+                TitleText.Text = "图形与图案";
                 ShapeSection.Visibility = Visibility.Visible;
                 break;
             case PinnedPanelKind.Eraser:
-                TitleText.Text = "固定 · 橡皮与清屏";
+                TitleText.Text = "橡皮与清屏";
                 EraserSection.Visibility = Visibility.Visible;
                 break;
         }
@@ -67,47 +128,44 @@ public partial class PinnedToolPanelWindow : Window
         _overlayWindowService.SetTopMost(_hwnd, topMost: true);
     }
 
+    private void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        if (!_isPinned && IsVisible)
+        {
+            _lastAutoHideUtc = DateTime.UtcNow;
+            Hide();
+        }
+    }
+
     private void OnTargetDisplayChanged(object? sender, DisplayInfo display)
     {
-        DockToEdge(display);
-    }
-
-    private void DockToEdgeOfCurrentDisplay()
-    {
-        if (_viewModel.SelectedDisplay is { } display)
+        _hasBeenManuallyPositioned = false;
+        if (IsVisible)
         {
-            DockToEdge(display.Info);
+            var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
+                Left, Top, ActualWidth > 1 ? ActualWidth : 280, ActualHeight > 1 ? ActualHeight : 220, display, marginDip: 8.0);
+            Left = clampedLeft;
+            Top = clampedTop;
+            if (_hwnd != nint.Zero)
+            {
+                _overlayWindowService.SetTopMost(_hwnd, topMost: true);
+            }
         }
     }
 
-    private void DockToEdge(DisplayInfo display)
+    private void OnTogglePinClick(object sender, RoutedEventArgs e)
     {
-        double scale = display.SafeScaleFactor;
-        RectPx work = (display.WorkAreaPx.Width > 0 && display.WorkAreaPx.Height > 0)
-            ? display.WorkAreaPx
-            : display.BoundsPx;
+        // Never changes window Left/Top — strictly toggles pinned behavior in-place.
+        _isPinned = !_isPinned;
+        UpdatePinVisual();
+    }
 
-        double areaLeftDip = work.Left / scale;
-        double areaTopDip = work.Top / scale;
-        double areaWidthDip = work.Width / scale;
-        double widthDip = ActualWidth > 1 ? ActualWidth : 260;
-        double heightDip = ActualHeight > 1 ? ActualHeight : 280;
-
-        // Dock Pen/Highlighter on the left edge, Shape/Eraser on the right edge by default.
-        bool dockLeft = PanelKind is PinnedPanelKind.Pen or PinnedPanelKind.Highlighter;
-        double desiredLeft = dockLeft ? areaLeftDip + 16 : areaLeftDip + areaWidthDip - widthDip - 16;
-        double desiredTop = areaTopDip + 80 + ((int)PanelKind % 2) * 240;
-
-        var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
-            desiredLeft, desiredTop, widthDip, heightDip, display, marginDip: 8.0);
-
-        Left = clampedLeft;
-        Top = clampedTop;
-
-        if (_hwnd != nint.Zero)
-        {
-            _overlayWindowService.SetTopMost(_hwnd, topMost: true);
-        }
+    private void UpdatePinVisual()
+    {
+        PinToggleButton.Tag = _isPinned ? "Pinned" : null;
+        PinIconPath.Fill = _isPinned ? Brushes.White : new SolidColorBrush(Color.FromRgb(148, 163, 184));
+        PinIconPath.RenderTransformOrigin = new Point(0.5, 0.5);
+        PinIconPath.RenderTransform = _isPinned ? Transform.Identity : new RotateTransform(35);
     }
 
     private void OnHeaderMouseDown(object sender, MouseButtonEventArgs e)
@@ -120,6 +178,7 @@ public partial class PinnedToolPanelWindow : Window
         try
         {
             DragMove();
+            _hasBeenManuallyPositioned = true;
         }
         catch (InvalidOperationException)
         {
@@ -140,6 +199,7 @@ public partial class PinnedToolPanelWindow : Window
         {
             _viewModel.PenColor = color;
             _viewModel.SelectPenCommand.Execute(null);
+            HideIfNotPinned();
         }
     }
 
@@ -149,6 +209,25 @@ public partial class PinnedToolPanelWindow : Window
         {
             _viewModel.PenColor = color;
             _viewModel.SelectHighlighterCommand.Execute(null);
+            HideIfNotPinned();
+        }
+    }
+
+    private void OnSelectShapeTileClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ShapeKind kind })
+        {
+            _viewModel.SelectShapeCommand.Execute(kind);
+            HideIfNotPinned();
+        }
+    }
+
+    private void OnPlaceStampTileClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: CustomStamp stamp })
+        {
+            _viewModel.PlaceStampCommand.Execute(stamp);
+            HideIfNotPinned();
         }
     }
 
@@ -156,16 +235,27 @@ public partial class PinnedToolPanelWindow : Window
     {
         _viewModel.UseStrokeEraser = false;
         _viewModel.SelectEraserCommand.Execute(null);
+        HideIfNotPinned();
     }
 
     private void OnSelectStrokeEraserClick(object sender, RoutedEventArgs e)
     {
         _viewModel.UseStrokeEraser = true;
         _viewModel.SelectEraserCommand.Execute(null);
+        HideIfNotPinned();
     }
 
-    private void OnUnpinClick(object sender, RoutedEventArgs e)
+    private void OnClearPageClick(object sender, RoutedEventArgs e)
     {
-        Close();
+        _viewModel.ClearPageCommand.Execute(null);
+        HideIfNotPinned();
+    }
+
+    private void OnCloseButtonClick(object sender, RoutedEventArgs e)
+    {
+        _isPinned = false;
+        _hasBeenManuallyPositioned = false;
+        UpdatePinVisual();
+        Hide();
     }
 }

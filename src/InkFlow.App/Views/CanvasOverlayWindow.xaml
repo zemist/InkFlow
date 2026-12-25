@@ -29,6 +29,12 @@
             <controls:PaperPatternElement x:Name="PaperPatternLayer"
                                           IsHitTestVisible="False" />
 
+            <!-- Real-time Soft Halo Highlight Layer directly under selected strokes -->
+            <InkCanvas x:Name="SelectionHighlightInkCanvas"
+                       Background="Transparent"
+                       EditingMode="None"
+                       IsHitTestVisible="False" />
+
             <!-- Primary InkCanvas -->
             <InkCanvas x:Name="MainInkCanvas"
                        Background="Transparent"
@@ -50,7 +56,7 @@
                        EditingMode="None"
                        IsHitTestVisible="False" />
 
-            <!-- Live Interaction Overlay (Background must be null so empty space passes clicks straight to MainInkCanvas) -->
+            <!-- Live Interaction Overlay (Background MUST stay null so empty space passes clicks to MainInkCanvas) -->
             <Canvas x:Name="InteractionOverlayCanvas">
                 <!-- Range Eraser Circle Indicator -->
                 <Ellipse x:Name="EraserCircleIndicator"
@@ -70,37 +76,39 @@
                          Stroke="White"
                          StrokeThickness="1.5" />
 
-                <!-- Drag-to-Select Marquee Rectangle -->
-                <Border x:Name="MarqueeSelectionRect"
-                        Visibility="Collapsed"
-                        IsHitTestVisible="False"
-                        Background="#1E3B82F6"
-                        BorderBrush="#2563EB"
-                        BorderThickness="1.5" />
+                <!-- Drag-to-Select Marquee Outline (subtle dashed line, no heavy blue block) -->
+                <Rectangle x:Name="MarqueeSelectionRect"
+                           Visibility="Collapsed"
+                           IsHitTestVisible="False"
+                           Fill="#0A38BDF8"
+                           Stroke="#AA0284C7"
+                           StrokeThickness="1.2"
+                           StrokeDashArray="4,3" />
 
-                <!-- Active Selection Frame & Corner Resize Handles -->
+                <!-- Subtle Invisible Drag Area + Minimal Corner Handles (no ugly opaque blue rectangle) -->
                 <Grid x:Name="SelectionFrameHost" Visibility="Collapsed">
-                    <Border x:Name="SelectionFrameBorder"
-                            Background="#123B82F6"
-                            BorderBrush="#2563EB"
-                            BorderThickness="2"
-                            Cursor="SizeAll"
-                            MouseLeftButtonDown="OnSelectionFrameMouseDown"
-                            MouseMove="OnSelectionFrameMouseMove"
-                            MouseLeftButtonUp="OnSelectionFrameMouseUp" />
+                    <Rectangle x:Name="SelectionFrameBorder"
+                               Fill="#01000000"
+                               Stroke="#660284C7"
+                               StrokeThickness="1"
+                               StrokeDashArray="4,4"
+                               Cursor="SizeAll"
+                               MouseLeftButtonDown="OnSelectionFrameMouseDown"
+                               MouseMove="OnSelectionFrameMouseMove"
+                               MouseLeftButtonUp="OnSelectionFrameMouseUp" />
 
-                    <!-- 4 Corner Resize Handles -->
-                    <Ellipse x:Name="HandleTL" Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-8,-8,0,0"
-                             Fill="White" Stroke="#2563EB" StrokeThickness="2" Cursor="SizeNWSE" Tag="TL"
+                    <!-- 4 Compact Corner Resize Handles -->
+                    <Ellipse x:Name="HandleTL" Width="13" Height="13" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-6.5,-6.5,0,0"
+                             Fill="White" Stroke="#0284C7" StrokeThickness="2" Cursor="SizeNWSE" Tag="TL"
                              MouseLeftButtonDown="OnResizeHandleMouseDown" MouseMove="OnResizeHandleMouseMove" MouseLeftButtonUp="OnResizeHandleMouseUp" />
-                    <Ellipse x:Name="HandleTR" Width="16" Height="16" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-8,-8,0"
-                             Fill="White" Stroke="#2563EB" StrokeThickness="2" Cursor="SizeNESW" Tag="TR"
+                    <Ellipse x:Name="HandleTR" Width="13" Height="13" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-6.5,-6.5,0"
+                             Fill="White" Stroke="#0284C7" StrokeThickness="2" Cursor="SizeNESW" Tag="TR"
                              MouseLeftButtonDown="OnResizeHandleMouseDown" MouseMove="OnResizeHandleMouseMove" MouseLeftButtonUp="OnResizeHandleMouseUp" />
-                    <Ellipse x:Name="HandleBL" Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-8,0,0,-8"
-                             Fill="White" Stroke="#2563EB" StrokeThickness="2" Cursor="SizeNESW" Tag="BL"
+                    <Ellipse x:Name="HandleBL" Width="13" Height="13" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-6.5,0,0,-6.5"
+                             Fill="White" Stroke="#0284C7" StrokeThickness="2" Cursor="SizeNESW" Tag="BL"
                              MouseLeftButtonDown="OnResizeHandleMouseDown" MouseMove="OnResizeHandleMouseMove" MouseLeftButtonUp="OnResizeHandleMouseUp" />
-                    <Ellipse x:Name="HandleBR" Width="16" Height="16" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-8,-8"
-                             Fill="White" Stroke="#2563EB" StrokeThickness="2" Cursor="SizeNWSE" Tag="BR"
+                    <Ellipse x:Name="HandleBR" Width="13" Height="13" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-6.5,-6.5"
+                             Fill="White" Stroke="#0284C7" StrokeThickness="2" Cursor="SizeNWSE" Tag="BR"
                              MouseLeftButtonDown="OnResizeHandleMouseDown" MouseMove="OnResizeHandleMouseMove" MouseLeftButtonUp="OnResizeHandleMouseUp" />
                 </Grid>
 

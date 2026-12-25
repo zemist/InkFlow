@@ -121,9 +121,23 @@ public static class WpfStrokeMapper
     public static IReadOnlyList<StrokeData> FromStrokeCollection(StrokeCollection strokes)
     {
         var list = new List<StrokeData>(strokes.Count);
+        var seenIds = new HashSet<Guid>(strokes.Count);
         foreach (var stroke in strokes)
         {
-            list.Add(FromWpfStroke(stroke));
+            var existingId = TryGetStrokeId(stroke);
+            Guid uniqueId;
+            if (existingId is { } id && seenIds.Add(id))
+            {
+                uniqueId = id;
+            }
+            else
+            {
+                uniqueId = Guid.NewGuid();
+                seenIds.Add(uniqueId);
+                stroke.AddPropertyData(StrokeIdPropertyGuid, uniqueId.ToString("D"));
+            }
+
+            list.Add(FromWpfStroke(stroke, uniqueId));
         }
 
         return list;

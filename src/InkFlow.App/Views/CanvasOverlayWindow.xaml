@@ -1,0 +1,35 @@
+<Window x:Class="InkFlow.App.Views.CanvasOverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="InkFlow 画布"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Topmost="True"
+        UseLayoutRounding="True">
+    <Grid x:Name="RootCanvasHost" Background="Transparent">
+        <Border x:Name="BoardBackgroundLayer"
+                Background="Transparent"
+                IsHitTestVisible="False" />
+
+        <InkCanvas x:Name="MainInkCanvas"
+                   Background="Transparent"
+                   UseCustomCursor="False"
+                   PreviewMouseLeftButtonDown="OnCanvasPreviewMouseLeftButtonDown"
+                   PreviewMouseMove="OnCanvasPreviewMouseMove"
+                   PreviewMouseLeftButtonUp="OnCanvasPreviewMouseLeftButtonUp"
+                   PreviewTouchDown="OnCanvasPreviewTouchDown"
+                   PreviewTouchMove="OnCanvasPreviewTouchMove"
+                   PreviewTouchUp="OnCanvasPreviewTouchUp"
+                   PreviewStylusUp="OnCanvasPreviewStylusUp"
+                   StrokeCollected="OnMainInkCanvasStrokeCollected"
+                   StrokeErased="OnMainInkCanvasStrokeErased" />
+
+        <InkCanvas x:Name="ShapePreviewInkCanvas"
+                   Background="Transparent"
+                   EditingMode="None"
+                   IsHitTestVisible="False" />
+    </Grid>
+</Window>

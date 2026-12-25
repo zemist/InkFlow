@@ -162,7 +162,7 @@ public partial class CanvasOverlayWindow : Window
                 BoardBackground.ChalkGreen => ChalkGreenBrush,
                 _ => WhiteBoardBrush
             };
-            MainInkCanvas.Background = Brushes.Transparent;
+            MainInkCanvas.Background = HitCatchTransparentBrush;
         }
 
         if (_hwnd != nint.Zero)

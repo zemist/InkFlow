@@ -17,6 +17,7 @@ public partial class App : Application
     private ServiceProvider? _serviceProvider;
     private CanvasOverlayWindow? _canvasWindow;
     private FloatingToolbarWindow? _toolbarWindow;
+    private bool _isShuttingDown;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -37,20 +38,46 @@ public partial class App : Application
         _serviceProvider = services.BuildServiceProvider();
 
         var viewModel = _serviceProvider.GetRequiredService<MainViewModel>();
-        viewModel.ExitRequested += (_, _) => Shutdown();
+        viewModel.ExitRequested += (_, _) => RequestShutdown();
 
         _canvasWindow = _serviceProvider.GetRequiredService<CanvasOverlayWindow>();
         _toolbarWindow = _serviceProvider.GetRequiredService<FloatingToolbarWindow>();
 
-        _toolbarWindow.Closed += (_, _) => Shutdown();
+        _canvasWindow.Closed += (_, _) => RequestShutdown();
+        _toolbarWindow.Closed += (_, _) => RequestShutdown();
 
         _canvasWindow.Show();
+
+        // Owner guarantees Windows always keeps the floating toolbar strictly above the canvas,
+        // even after clicking/drawing on the canvas window.
+        _toolbarWindow.Owner = _canvasWindow;
         _toolbarWindow.Show();
+        _toolbarWindow.Activate();
+    }
+
+    private void RequestShutdown()
+    {
+        if (_isShuttingDown)
+        {
+            return;
+        }
+
+        _isShuttingDown = true;
+        Shutdown();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
-        _canvasWindow?.Close();
+        if (_toolbarWindow is { IsLoaded: true })
+        {
+            _toolbarWindow.Close();
+        }
+
+        if (_canvasWindow is { IsLoaded: true })
+        {
+            _canvasWindow.Close();
+        }
+
         _serviceProvider?.Dispose();
         base.OnExit(e);
     }

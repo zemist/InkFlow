@@ -32,7 +32,35 @@ public partial class FloatingToolbarWindow : Window
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         SizeChanged += OnToolbarSizeChanged;
+        KeyDown += OnWindowKeyDown;
         Closed += OnWindowClosed;
+    }
+
+    private void OnWindowKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            _viewModel.SelectPointerCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Z && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            if (_viewModel.UndoCommand.CanExecute(null))
+            {
+                _viewModel.UndoCommand.Execute(null);
+            }
+
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Y && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            if (_viewModel.RedoCommand.CanExecute(null))
+            {
+                _viewModel.RedoCommand.Execute(null);
+            }
+
+            e.Handled = true;
+        }
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)

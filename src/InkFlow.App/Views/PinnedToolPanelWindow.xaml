@@ -1,6 +1,7 @@
 <Window x:Class="InkFlow.App.Views.PinnedToolPanelWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:InkFlow.App.Controls"
         xmlns:conv="clr-namespace:InkFlow.App.Converters"
         Title="InkFlow 快捷面板"
         WindowStyle="None"
@@ -175,6 +176,8 @@
                     <TextBlock Text="{Binding PenThickness, StringFormat={}{0:F1} px}" Foreground="White" FontSize="11" HorizontalAlignment="Right" />
                 </Grid>
                 <Slider Minimum="1.5" Maximum="20" TickFrequency="0.5" IsSnapToTickEnabled="True"
+                        Height="24" VerticalAlignment="Center" Cursor="Hand"
+                        controls:SliderBehavior.JumpAndDrag="True"
                         Value="{Binding PenThickness}" />
             </StackPanel>
 
@@ -208,6 +211,8 @@
                     <TextBlock Text="{Binding HighlighterThickness, StringFormat={}{0:F0} px}" Foreground="White" FontSize="11" HorizontalAlignment="Right" />
                 </Grid>
                 <Slider Minimum="12" Maximum="48" TickFrequency="2" IsSnapToTickEnabled="True"
+                        Height="24" VerticalAlignment="Center" Cursor="Hand"
+                        controls:SliderBehavior.JumpAndDrag="True"
                         Value="{Binding HighlighterThickness}" />
             </StackPanel>
 
@@ -243,6 +248,8 @@
                     <TextBlock Text="{Binding LaserHoldSeconds, StringFormat={}{0:F1} 秒}" Foreground="White" FontSize="11" HorizontalAlignment="Right" />
                 </Grid>
                 <Slider Minimum="0.5" Maximum="3.5" TickFrequency="0.1" IsSnapToTickEnabled="True"
+                        Height="24" VerticalAlignment="Center" Cursor="Hand"
+                        controls:SliderBehavior.JumpAndDrag="True"
                         Value="{Binding LaserHoldSeconds}" />
 
                 <Grid Margin="0,10,0,4">
@@ -250,6 +257,8 @@
                     <TextBlock Text="{Binding LaserThickness, StringFormat={}{0:F0} px}" Foreground="White" FontSize="11" HorizontalAlignment="Right" />
                 </Grid>
                 <Slider Minimum="4" Maximum="22" TickFrequency="1" IsSnapToTickEnabled="True"
+                        Height="24" VerticalAlignment="Center" Cursor="Hand"
+                        controls:SliderBehavior.JumpAndDrag="True"
                         Value="{Binding LaserThickness}" />
             </StackPanel>
 
@@ -335,6 +344,8 @@
                     <TextBlock Text="{Binding EraserDiameterDip, StringFormat={}{0:F0} px}" Foreground="White" FontSize="11" HorizontalAlignment="Right" />
                 </Grid>
                 <Slider Minimum="16" Maximum="110" TickFrequency="2" IsSnapToTickEnabled="True"
+                        Height="24" VerticalAlignment="Center" Cursor="Hand"
+                        controls:SliderBehavior.JumpAndDrag="True"
                         Value="{Binding EraserDiameterDip}" />
             </StackPanel>
         </StackPanel>

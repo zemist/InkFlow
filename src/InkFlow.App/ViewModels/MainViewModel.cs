@@ -155,7 +155,7 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsSelectTool))]
     [NotifyPropertyChangedFor(nameof(IsPanTool))]
     [NotifyPropertyChangedFor(nameof(IsClickThroughActive))]
-    private ToolKind _activeTool = ToolKind.Pen;
+    private ToolKind _activeTool = ToolKind.Pointer;
 
     [ObservableProperty]
     private ShapeKind _activeShapeKind = ShapeKind.Line;
@@ -198,7 +198,7 @@ public sealed partial class MainViewModel : ObservableObject
     private DisplayOptionItem? _selectedDisplay;
 
     [ObservableProperty]
-    private string _statusMessage = "就绪";
+    private string _statusMessage = "鼠标穿透（可操作桌面/PPT）";
 
     [ObservableProperty]
     private int _currentPageNumber = 1;
@@ -308,7 +308,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnPenColorChanged(ColorRgba value)
     {
-        if (ActiveTool is ToolKind.Pointer or ToolKind.PointEraser or ToolKind.StrokeEraser or ToolKind.Select or ToolKind.Pan or ToolKind.LaserPointer)
+        if (!_isLoadingPreferences && ActiveTool is ToolKind.Pointer or ToolKind.PointEraser or ToolKind.StrokeEraser or ToolKind.Select or ToolKind.Pan or ToolKind.LaserPointer)
         {
             ActiveTool = ToolKind.Pen;
         }

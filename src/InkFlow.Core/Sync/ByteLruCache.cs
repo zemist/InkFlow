@@ -118,6 +118,29 @@ public sealed class ByteLruCache
         }
     }
 
+    public bool Remove(string path, string? version)
+    {
+        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(version))
+        {
+            return false;
+        }
+
+        var key = BuildKey(path, version);
+
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(key, out var node))
+            {
+                return false;
+            }
+
+            _totalBytes -= node.Value.Bytes.LongLength;
+            _lruList.Remove(node);
+            _entries.Remove(key);
+            return true;
+        }
+    }
+
     public void Clear()
     {
         lock (_gate)

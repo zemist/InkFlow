@@ -12,6 +12,7 @@ using InkFlow.Core.Editing;
 using InkFlow.Core.Models;
 using InkFlow.Core.Shapes;
 using InkFlow.Core.Stamps;
+using InkFlow.Core.Sync;
 using InkFlow.Platform.Displays;
 using InkFlow.Platform.Touch;
 using InkFlow.Platform.Windowing;
@@ -34,6 +35,7 @@ public partial class CanvasOverlayWindow : Window
     private readonly IOverlayWindowService _overlayWindowService;
     private readonly ITouchContactClassifier _touchClassifier;
     private readonly IPngExportService _pngExportService;
+    private readonly StampGalleryViewModel? _stampGalleryViewModel;
 
     private nint _hwnd;
     private HwndSource? _hwndSource;
@@ -96,13 +98,15 @@ public partial class CanvasOverlayWindow : Window
         IDisplayService displayService,
         IOverlayWindowService overlayWindowService,
         ITouchContactClassifier touchClassifier,
-        IPngExportService pngExportService)
+        IPngExportService pngExportService,
+        StampGalleryViewModel? stampGalleryViewModel = null)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         _displayService = displayService ?? throw new ArgumentNullException(nameof(displayService));
         _overlayWindowService = overlayWindowService ?? throw new ArgumentNullException(nameof(overlayWindowService));
         _touchClassifier = touchClassifier ?? throw new ArgumentNullException(nameof(touchClassifier));
         _pngExportService = pngExportService ?? throw new ArgumentNullException(nameof(pngExportService));
+        _stampGalleryViewModel = stampGalleryViewModel;
 
         InitializeComponent();
         DataContext = _viewModel;
@@ -1577,19 +1581,48 @@ public partial class CanvasOverlayWindow : Window
         SetSelectedStrokeIds(clones.Select(s => s.Id));
     }
 
-    private void OnSelectionSaveStampClick(object sender, RoutedEventArgs e)
+    private async void OnSelectionSaveStampClick(object sender, RoutedEventArgs e)
     {
         var selected = GetCurrentlySelectedStrokes();
         if (selected.Count == 0) return;
 
-        var dialog = new StampNameDialog($"物理图案 {_viewModel.CustomStamps.Count + 1}")
+        var defaultIndex = _stampGalleryViewModel is not null
+            ? _stampGalleryViewModel.Items.Count + 1
+            : _viewModel.CustomStamps.Count + 1;
+
+        var dialog = new StampNameDialog($"物理图案 {defaultIndex}")
         {
             Owner = this
         };
 
-        if (dialog.ShowDialog() == true)
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        if (_stampGalleryViewModel is null)
         {
             _viewModel.SaveCustomStamp(dialog.StampName, selected);
+            return;
+        }
+
+        try
+        {
+            _viewModel.StatusMessage = $"正在保存图案：{dialog.StampName}...";
+            var result = await _stampGalleryViewModel.SaveStampAsync(dialog.StampName, selected);
+            _viewModel.ReloadStamps();
+            _viewModel.StatusMessage = result.Status switch
+            {
+                SyncOperationStatus.Succeeded => $"已保存并同步图案：{dialog.StampName}",
+                SyncOperationStatus.LocalOnly => result.Message,
+                SyncOperationStatus.PendingSaved => $"已保存到本机（待同步）：{result.Message}",
+                SyncOperationStatus.Conflict => $"图案保存存在冲突：{result.Message}",
+                _ => result.Message
+            };
+        }
+        catch (Exception ex)
+        {
+            _viewModel.StatusMessage = $"保存图案失败：{ex.Message}";
         }
     }
 

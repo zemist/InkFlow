@@ -4,12 +4,14 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using InkFlow.Core.Stamps;
 
 namespace InkFlow.Core.Sync;
 
-public sealed class SeafileApiResourceSource : ICloudResourceSource
+public sealed class SeafileApiResourceSource : ICloudResourceSource, ISeafileGalleryClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(25);
+    private static readonly string[] GalleryPathSegments = ["InkFlow", "Gallery", "v1"];
 
     private readonly SeafileConnectionProfile _profile;
     private readonly HttpClient _apiClient;
@@ -17,6 +19,7 @@ public sealed class SeafileApiResourceSource : ICloudResourceSource
     private bool _disposed;
 
     public string SourceDisplayName => _profile.ServerUri.Host;
+    public Uri ServerUri => _profile.ServerUri;
 
     public SeafileApiResourceSource(
         SeafileConnectionProfile profile,
@@ -78,8 +81,8 @@ public sealed class SeafileApiResourceSource : ICloudResourceSource
         string directoryPath,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
 
         var normalizedDirPath = CloudSyncRules.NormalizeRepoDirectoryPath(directoryPath);
         var jsonBytes = await SendApiAsync(
@@ -89,16 +92,216 @@ public sealed class SeafileApiResourceSource : ICloudResourceSource
             content: null,
             cancellationToken).ConfigureAwait(false);
 
-        return ParseDirectoryListing(jsonBytes, normalizedDirPath);
+        return ParseDirectoryListing(
+            jsonBytes,
+            normalizedDirPath,
+            includeDirectories: true,
+            CloudSyncRules.IsSupportedImageName);
+    }
+
+    public async Task<IReadOnlyList<CloudResourceEntry>> ListGalleryFilesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var jsonBytes = await SendApiAsync(
+            HttpMethod.Get,
+            "dir/",
+            StampFilenameCodec.GalleryDirectoryPath,
+            content: null,
+            cancellationToken).ConfigureAwait(false);
+
+        return ParseDirectoryListing(
+            jsonBytes,
+            StampFilenameCodec.GalleryDirectoryPath,
+            includeDirectories: false,
+            StampFilenameCodec.IsStampFileName);
+    }
+
+    public Task<CloudReadResult> ReadFileBytesAsync(
+        CloudResourceEntry entry,
+        CancellationToken cancellationToken = default)
+    {
+        return ReadBytesAsync(entry, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<CloudResourceEntry>> EnsureDirectoryAsync(
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureHttpsForWrite();
+
+        try
+        {
+            return await ListGalleryFilesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (CloudResourceException ex) when (ex.ErrorKind == CloudResourceErrorKind.NotFound)
+        {
+            // Only create /InkFlow/Gallery/v1 step-by-step from root when explicitly 404 NotFound.
+        }
+
+        var currentParent = "/";
+        foreach (var segment in GalleryPathSegments)
+        {
+            var parentBytes = await SendApiAsync(
+                HttpMethod.Get,
+                "dir/",
+                currentParent,
+                content: null,
+                cancellationToken).ConfigureAwait(false);
+
+            var children = ParseDirectoryListing(
+                parentBytes,
+                currentParent,
+                includeDirectories: true,
+                static _ => false);
+
+            var targetPathNoTrailingSlash = currentParent == "/"
+                ? $"/{segment}"
+                : $"{currentParent.TrimEnd('/')}/{segment}";
+
+            var exists = false;
+            foreach (var child in children)
+            {
+                if (child.Kind == CloudResourceKind.Directory &&
+                    string.Equals(child.Name, segment, StringComparison.Ordinal))
+                {
+                    exists = true;
+                    break;
+                }
+            }
+
+            if (!exists)
+            {
+                using var mkdirContent = new FormUrlEncodedContent(
+                    [new KeyValuePair<string, string>("operation", "mkdir")]);
+
+                _ = await SendApiAsync(
+                    HttpMethod.Post,
+                    "dir/",
+                    targetPathNoTrailingSlash,
+                    mkdirContent,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            currentParent = $"{targetPathNoTrailingSlash}/";
+        }
+
+        return await ListGalleryFilesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task UploadFileAsync(
+        string fileName,
+        byte[] content,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(content);
+        EnsureHttpsForWrite();
+
+        var validatedFileName = StampFilenameCodec.ValidateRemoteFileName(fileName);
+
+        if (content.Length == 0)
+        {
+            throw new CloudResourceException(
+                CloudResourceErrorKind.InvalidConfiguration,
+                "Upload payload must not be empty.");
+        }
+
+        if (content.Length > CloudSyncRules.MaxFileBytes)
+        {
+            throw new CloudResourceException(
+                CloudResourceErrorKind.PayloadTooLarge,
+                $"Upload payload exceeds the {CloudSyncRules.MaxFileBytes} byte limit.");
+        }
+
+        var linkBytes = await SendApiAsync(
+            HttpMethod.Get,
+            "upload-link/",
+            StampFilenameCodec.GalleryDirectoryPath,
+            content: null,
+            cancellationToken).ConfigureAwait(false);
+
+        var linkJson = Encoding.UTF8.GetString(linkBytes);
+        var transferUri = ResolveAndValidateTransferUri(linkJson, "Upload");
+
+        using var form = new MultipartFormDataContent();
+        using var parentDirContent = new StringContent(StampFilenameCodec.GalleryDirectoryPath, Encoding.UTF8);
+        using var replaceContent = new StringContent("0", Encoding.UTF8);
+        using var fileContent = new ByteArrayContent(content);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        form.Add(parentDirContent, "parent_dir");
+        form.Add(replaceContent, "replace");
+        form.Add(fileContent, "file", validatedFileName);
+
+        using var transferRequest = new HttpRequestMessage(HttpMethod.Post, transferUri)
+        {
+            Content = form
+        };
+
+        using var transferResponse = await SendWithNetworkMappingAsync(
+            _transferClient,
+            transferRequest,
+            cancellationToken).ConfigureAwait(false);
+
+        _ = await ReadValidatedResponseBytesAsync(transferResponse, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task RenameFileAsync(
+        string currentFilePath,
+        string newFileName,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureHttpsForWrite();
+
+        var normalizedFilePath = ValidateGalleryChildFilePath(currentFilePath);
+        var validatedNewName = StampFilenameCodec.ValidateRemoteFileName(newFileName);
+
+        using var renameContent = new FormUrlEncodedContent(
+        [
+            new KeyValuePair<string, string>("operation", "rename"),
+            new KeyValuePair<string, string>("newname", validatedNewName)
+        ]);
+
+        _ = await SendApiAsync(
+            HttpMethod.Post,
+            "file/",
+            normalizedFilePath,
+            renameContent,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task DeleteFileAsync(
+        string filePath,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureHttpsForWrite();
+
+        var normalizedFilePath = ValidateGalleryChildFilePath(filePath);
+
+        _ = await SendApiAsync(
+            HttpMethod.Delete,
+            "file/",
+            normalizedFilePath,
+            content: null,
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<CloudReadResult> ReadBytesAsync(
         CloudResourceEntry entry,
         CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(entry);
-        cancellationToken.ThrowIfCancellationRequested();
 
         if (entry.Kind != CloudResourceKind.File)
         {
@@ -180,7 +383,7 @@ public sealed class SeafileApiResourceSource : ICloudResourceSource
         return await ReadValidatedResponseBytesAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
-    internal Uri ResolveAndValidateTransferUri(string rawJsonLink)
+    internal Uri ResolveAndValidateTransferUri(string rawJsonLink, string operationName = "Download")
     {
         string? rawLink;
         try
@@ -191,7 +394,7 @@ public sealed class SeafileApiResourceSource : ICloudResourceSource
         {
             throw new CloudResourceException(
                 CloudResourceErrorKind.InvalidLink,
-                "Download link response was not a valid JSON string.",
+                $"{operationName} link response was not a valid JSON string.",
                 innerException: ex);
         }
 
@@ -199,14 +402,14 @@ public sealed class SeafileApiResourceSource : ICloudResourceSource
         {
             throw new CloudResourceException(
                 CloudResourceErrorKind.InvalidLink,
-                "Download link response was empty.");
+                $"{operationName} link response was empty.");
         }
 
         if (!Uri.TryCreate(_profile.ServerUri, rawLink.Trim(), out var resolvedUri) || !resolvedUri.IsAbsoluteUri)
         {
             throw new CloudResourceException(
                 CloudResourceErrorKind.InvalidLink,
-                "Download link could not be resolved to an absolute URI.");
+                $"{operationName} link could not be resolved to an absolute URI.");
         }
 
         if (!string.IsNullOrEmpty(resolvedUri.UserInfo) ||
@@ -216,10 +419,43 @@ public sealed class SeafileApiResourceSource : ICloudResourceSource
         {
             throw new CloudResourceException(
                 CloudResourceErrorKind.CrossOriginRejected,
-                "Download link failed same-origin validation.");
+                $"{operationName} link failed same-origin validation.");
         }
 
         return resolvedUri;
+    }
+
+    private void EnsureHttpsForWrite()
+    {
+        if (!string.Equals(_profile.ServerUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new CloudResourceException(
+                CloudResourceErrorKind.InvalidConfiguration,
+                "Gallery write operations require HTTPS.");
+        }
+    }
+
+    private static string ValidateGalleryChildFilePath(string? filePath)
+    {
+        var normalized = CloudSyncRules.NormalizeRepoFilePath(filePath);
+        if (!normalized.StartsWith(StampFilenameCodec.GalleryDirectoryPath, StringComparison.Ordinal))
+        {
+            throw new CloudResourceException(
+                CloudResourceErrorKind.InvalidName,
+                "File path must be inside /InkFlow/Gallery/v1/.");
+        }
+
+        var childName = normalized[StampFilenameCodec.GalleryDirectoryPath.Length..];
+        if (childName.Length == 0 ||
+            childName.Contains('/', StringComparison.Ordinal) ||
+            !StampFilenameCodec.IsStampFileName(childName))
+        {
+            throw new CloudResourceException(
+                CloudResourceErrorKind.InvalidName,
+                "File path must reference a direct .stamp.json child of /InkFlow/Gallery/v1/.");
+        }
+
+        return normalized;
     }
 
     private static HttpClientHandler CreateDefaultHandler()
@@ -277,6 +513,11 @@ public sealed class SeafileApiResourceSource : ICloudResourceSource
         {
             return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException) when (cancellationToken.IsCancellationRequested)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -501,7 +742,9 @@ public sealed class SeafileApiResourceSource : ICloudResourceSource
 
     private static IReadOnlyList<CloudResourceEntry> ParseDirectoryListing(
         byte[] jsonBytes,
-        string normalizedDirectoryPath)
+        string normalizedDirectoryPath,
+        bool includeDirectories,
+        Func<string, bool> fileNamePredicate)
     {
         JsonDocument document;
         try
@@ -558,11 +801,16 @@ public sealed class SeafileApiResourceSource : ICloudResourceSource
                 CloudResourceKind kind;
                 if (string.Equals(typeStr, "dir", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!includeDirectories)
+                    {
+                        continue;
+                    }
+
                     kind = CloudResourceKind.Directory;
                 }
                 else if (string.Equals(typeStr, "file", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (!CloudSyncRules.IsSupportedImageName(name))
+                    if (!fileNamePredicate(name!))
                     {
                         continue;
                     }

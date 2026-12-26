@@ -44,6 +44,7 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
     private readonly MainViewModel _mainViewModel;
     private readonly IConnectionStore _connectionStore;
     private readonly IFileDialogService _fileDialogService;
+    private readonly ISeafileSessionService? _sessionService;
     private readonly ByteLruCache _cache = new();
     private readonly DispatcherTimer _refreshTimer;
 
@@ -63,22 +64,31 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
     private bool _isLoading;
     private bool _isInserting;
     private bool _hasAttemptedInitialRestore;
+    private bool _isSeafileSessionActive;
+    private bool _isUpdatingSessionService;
     private bool _disposed;
 
     public CloudAlbumViewModel(
         MainViewModel mainViewModel,
         IConnectionStore connectionStore,
-        IFileDialogService fileDialogService)
+        IFileDialogService fileDialogService,
+        ISeafileSessionService? sessionService = null)
     {
         _mainViewModel = mainViewModel ?? throw new ArgumentNullException(nameof(mainViewModel));
         _connectionStore = connectionStore ?? throw new ArgumentNullException(nameof(connectionStore));
         _fileDialogService = fileDialogService ?? throw new ArgumentNullException(nameof(fileDialogService));
+        _sessionService = sessionService;
 
         _refreshTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = AutoRefreshInterval
         };
         _refreshTimer.Tick += OnRefreshTimerTick;
+
+        if (_sessionService is not null)
+        {
+            _sessionService.SessionChanged += OnSeafileSessionChanged;
+        }
 
         RebuildBreadcrumbs("/");
         UpdatePaginationSummary();
@@ -181,6 +191,31 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
             IsSettingsVisible = true;
         }
 
+        if (_sessionService is { IsConnected: true, CurrentProfile: { } activeProfile })
+        {
+            _hasAttemptedInitialRestore = true;
+
+            var needsAdoption = !IsConnected ||
+                                !_isSeafileSessionActive ||
+                                _activeSource is null ||
+                                !IsSameProfile(_lastConnectedServerUri, _inMemoryToken, activeProfile);
+
+            if (needsAdoption)
+            {
+                await AdoptActiveSeafileSessionAsync(activeProfile, openSettings);
+                return;
+            }
+
+            if (!openSettings)
+            {
+                IsSettingsVisible = false;
+                await LoadDirectoryAsync(CurrentFolder, resetPageIndex: false, isAutoRefresh: false);
+            }
+
+            SyncRefreshTimerState();
+            return;
+        }
+
         if (!_hasAttemptedInitialRestore)
         {
             _hasAttemptedInitialRestore = true;
@@ -279,6 +314,8 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
             candidate,
             connectionStatusBadge: "本地目录",
             seafileProfileToSave: null,
+            seafileProfileToActivate: null,
+            isLocalFolder: true,
             forceShowSettings: false);
     }
 
@@ -356,10 +393,12 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
             return;
         }
 
-        SeafileApiResourceSource? candidate = null;
+        ICloudResourceSource candidate;
         try
         {
-            candidate = new SeafileApiResourceSource(profile);
+            candidate = _sessionService is not null
+                ? _sessionService.CreateAlbumSource(profile)
+                : new SeafileApiResourceSource(profile);
         }
         catch (Exception ex)
         {
@@ -375,6 +414,8 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
             candidate,
             connectionStatusBadge: "Seafile 已连接",
             seafileProfileToSave: profile,
+            seafileProfileToActivate: profile,
+            isLocalFolder: false,
             forceShowSettings: false);
 
         if (connected)
@@ -398,6 +439,7 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
         _cache.Clear();
         DisposeActiveSource();
 
+        _isSeafileSessionActive = false;
         _inMemoryToken = null;
         _lastConnectedServerUri = null;
         _confirmedHttpUri = null;
@@ -409,6 +451,19 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
         catch
         {
             // Best-effort cleanup of stored credential file.
+        }
+
+        if (_sessionService is not null)
+        {
+            _isUpdatingSessionService = true;
+            try
+            {
+                _sessionService.ClearSeafileSession();
+            }
+            finally
+            {
+                _isUpdatingSessionService = false;
+            }
         }
 
         IsRememberConnection = false;
@@ -551,10 +606,12 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
             _confirmedHttpUri = saved.ServerUri;
         }
 
-        SeafileApiResourceSource? candidate = null;
+        ICloudResourceSource candidate;
         try
         {
-            candidate = new SeafileApiResourceSource(saved);
+            candidate = _sessionService is not null
+                ? _sessionService.CreateAlbumSource(saved)
+                : new SeafileApiResourceSource(saved);
         }
         catch (Exception ex)
         {
@@ -569,6 +626,8 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
             candidate,
             connectionStatusBadge: "Seafile 已连接",
             seafileProfileToSave: null,
+            seafileProfileToActivate: saved,
+            isLocalFolder: false,
             forceShowSettings: forceShowSettings,
             preserveSavedCredentialOnFailure: true);
 
@@ -581,10 +640,52 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
         }
     }
 
+    private async Task AdoptActiveSeafileSessionAsync(SeafileConnectionProfile activeProfile, bool openSettings)
+    {
+        if (_sessionService is null || _disposed)
+        {
+            return;
+        }
+
+        _refreshTimer.Stop();
+        Interlocked.Increment(ref _loadRevision);
+        Interlocked.Increment(ref _renderRevision);
+        CancelPendingDirectoryLoad();
+        CancelPendingPageRender();
+        ResetSessionCancellation();
+
+        _cache.Clear();
+        DisposeActiveSource();
+
+        ServerAddress = activeProfile.ServerUri.AbsoluteUri;
+        IsRememberConnection = SafeLoadStoredProfile() is not null;
+        _inMemoryToken = activeProfile.Token;
+        _lastConnectedServerUri = activeProfile.ServerUri;
+        if (string.Equals(activeProfile.ServerUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+        {
+            _confirmedHttpUri = activeProfile.ServerUri;
+        }
+
+        _activeSource = _sessionService.CreateAlbumSource(activeProfile);
+        _isSeafileSessionActive = true;
+        IsConnected = true;
+        CurrentFolder = "/";
+        CurrentPageIndex = 1;
+        _allEntries = [];
+        RebuildBreadcrumbs("/");
+        _mainViewModel.CloudConnectionStatus = "Seafile 已连接";
+        IsSettingsVisible = openSettings;
+
+        await LoadDirectoryAsync("/", resetPageIndex: true, isAutoRefresh: false);
+        SyncRefreshTimerState();
+    }
+
     private async Task<bool> ConnectWithSourceAsync(
         ICloudResourceSource candidateSource,
         string connectionStatusBadge,
         SeafileConnectionProfile? seafileProfileToSave,
+        SeafileConnectionProfile? seafileProfileToActivate,
+        bool isLocalFolder,
         bool forceShowSettings,
         bool preserveSavedCredentialOnFailure = false)
     {
@@ -618,7 +719,6 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
             CurrentPageIndex = 1;
             _allEntries = rootEntries;
             RebuildBreadcrumbs("/");
-            _mainViewModel.CloudConnectionStatus = connectionStatusBadge;
 
             if (seafileProfileToSave is not null)
             {
@@ -630,6 +730,49 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
                 {
                     _connectionStore.Forget();
                 }
+            }
+
+            if (isLocalFolder)
+            {
+                _isSeafileSessionActive = false;
+                _lastConnectedServerUri = null;
+                _inMemoryToken = null;
+                if (_sessionService is not null)
+                {
+                    _isUpdatingSessionService = true;
+                    try
+                    {
+                        _sessionService.ClearSeafileSession();
+                    }
+                    finally
+                    {
+                        _isUpdatingSessionService = false;
+                    }
+                }
+
+                _mainViewModel.CloudConnectionStatus = connectionStatusBadge;
+            }
+            else if (seafileProfileToActivate is not null)
+            {
+                _isSeafileSessionActive = true;
+                _mainViewModel.CloudConnectionStatus = connectionStatusBadge;
+
+                if (_sessionService is not null)
+                {
+                    _isUpdatingSessionService = true;
+                    try
+                    {
+                        _sessionService.ActivateSeafileSession(seafileProfileToActivate);
+                    }
+                    finally
+                    {
+                        _isUpdatingSessionService = false;
+                    }
+                }
+            }
+            else
+            {
+                _mainViewModel.CloudConnectionStatus = connectionStatusBadge;
             }
 
             IsSettingsVisible = forceShowSettings;
@@ -649,6 +792,7 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
             if (myLoadRev == Volatile.Read(ref _loadRevision))
             {
                 IsConnected = false;
+                _isSeafileSessionActive = false;
                 _mainViewModel.CloudConnectionStatus = "未连接";
                 IsSettingsVisible = true;
                 StatusText = preserveSavedCredentialOnFailure
@@ -1176,6 +1320,129 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
         return "操作失败，请检查网络连接或文件格式后重试";
     }
 
+    private void OnSeafileSessionChanged(object? sender, SeafileSessionChangedEventArgs e)
+    {
+        if (_disposed || _isUpdatingSessionService)
+        {
+            return;
+        }
+
+        void HandleSessionChanged()
+        {
+            if (_disposed || _isUpdatingSessionService)
+            {
+                return;
+            }
+
+            if (e.ChangeKind == SeafileSessionChangeKind.Disconnected)
+            {
+                if (_isSeafileSessionActive)
+                {
+                    _refreshTimer.Stop();
+                    Interlocked.Increment(ref _loadRevision);
+                    Interlocked.Increment(ref _renderRevision);
+                    CancelPendingDirectoryLoad();
+                    CancelPendingPageRender();
+                    ResetSessionCancellation();
+                    _cache.Clear();
+                    DisposeActiveSource();
+
+                    _isSeafileSessionActive = false;
+                    IsConnected = false;
+                    IsBusy = false;
+                    _isLoading = false;
+                    _allEntries = [];
+                    PageItems.Clear();
+                    CurrentFolder = "/";
+                    CurrentPageIndex = 1;
+                    IsEmptyDirectory = false;
+                    RebuildBreadcrumbs("/");
+                    UpdatePaginationSummary();
+                    IsSettingsVisible = true;
+                    _mainViewModel.CloudConnectionStatus = "未连接";
+                    StatusText = "已断开 Seafile 连接";
+                }
+
+                return;
+            }
+
+            if (e.Profile is { } profile)
+            {
+                var matchesActiveSeafileSource =
+                    _isSeafileSessionActive &&
+                    _activeSource is not null &&
+                    IsSameProfile(_lastConnectedServerUri, _inMemoryToken, profile);
+
+                if (!matchesActiveSeafileSource)
+                {
+                    _refreshTimer.Stop();
+                    Interlocked.Increment(ref _loadRevision);
+                    Interlocked.Increment(ref _renderRevision);
+                    CancelPendingDirectoryLoad();
+                    CancelPendingPageRender();
+                    ResetSessionCancellation();
+                    _cache.Clear();
+                    DisposeActiveSource();
+
+                    _isSeafileSessionActive = false;
+                    _isLoading = false;
+                    IsBusy = false;
+                    _allEntries = [];
+                    PageItems.Clear();
+                    CurrentFolder = "/";
+                    CurrentPageIndex = 1;
+                    IsEmptyDirectory = false;
+                    RebuildBreadcrumbs("/");
+                    UpdatePaginationSummary();
+                    StatusText = "已连接 Seafile，打开云相册后将自动刷新";
+                }
+
+                ServerAddress = profile.ServerUri.AbsoluteUri;
+                IsRememberConnection = SafeLoadStoredProfile() is not null;
+                _inMemoryToken = profile.Token;
+                _lastConnectedServerUri = profile.ServerUri;
+                if (string.Equals(profile.ServerUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+                {
+                    _confirmedHttpUri = profile.ServerUri;
+                }
+
+                IsConnected = true;
+                _mainViewModel.CloudConnectionStatus = "Seafile 已连接";
+            }
+        }
+
+        if (_refreshTimer.Dispatcher.CheckAccess())
+        {
+            HandleSessionChanged();
+        }
+        else
+        {
+            _refreshTimer.Dispatcher.BeginInvoke(HandleSessionChanged);
+        }
+    }
+
+    private SeafileConnectionProfile? SafeLoadStoredProfile()
+    {
+        try
+        {
+            return _connectionStore.Load();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool IsSameProfile(
+        Uri? currentUri,
+        string? currentToken,
+        SeafileConnectionProfile profile)
+    {
+        return currentUri is not null &&
+               IsSameOriginAndPath(currentUri, profile.ServerUri) &&
+               string.Equals(currentToken, profile.Token, StringComparison.Ordinal);
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -1184,6 +1451,11 @@ public sealed partial class CloudAlbumViewModel : ObservableObject, IDisposable
         }
 
         _disposed = true;
+        if (_sessionService is not null)
+        {
+            _sessionService.SessionChanged -= OnSeafileSessionChanged;
+        }
+
         _refreshTimer.Stop();
         _refreshTimer.Tick -= OnRefreshTimerTick;
         CancelPendingDirectoryLoad();

@@ -10,6 +10,7 @@ using InkFlow.Core.Stamps;
 using InkFlow.Core.Sync;
 using InkFlow.Platform.Displays;
 using InkFlow.Platform.Security;
+using InkFlow.Platform.Sync;
 using InkFlow.Platform.Touch;
 using InkFlow.Platform.Windowing;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +21,8 @@ public partial class App : Application
 {
     private readonly Dictionary<PinnedPanelKind, PinnedToolPanelWindow> _toolPanels = [];
     private ServiceProvider? _serviceProvider;
+    private MainViewModel? _mainViewModel;
+    private ISeafileSessionService? _sessionService;
     private CanvasOverlayWindow? _canvasWindow;
     private FloatingToolbarWindow? _toolbarWindow;
     private CloudAlbumWindow? _cloudAlbumWindow;
@@ -43,9 +46,15 @@ public partial class App : Application
         ConfigureServices(services);
         _serviceProvider = services.BuildServiceProvider();
 
-        var viewModel = _serviceProvider.GetRequiredService<MainViewModel>();
-        viewModel.ExitRequested += (_, _) => RequestShutdown();
-        viewModel.CloudAlbumOpenRequested += OnCloudAlbumOpenRequested;
+        _mainViewModel = _serviceProvider.GetRequiredService<MainViewModel>();
+        _mainViewModel.ExitRequested += (_, _) => RequestShutdown();
+        _mainViewModel.CloudAlbumOpenRequested += OnCloudAlbumOpenRequested;
+
+        _sessionService = _serviceProvider.GetRequiredService<ISeafileSessionService>();
+        _sessionService.SessionChanged += OnSeafileSessionChanged;
+
+        // Instantiate gallery sync service & ViewModel at startup so session changes propagate immediately.
+        _ = _serviceProvider.GetRequiredService<StampGalleryViewModel>();
 
         _canvasWindow = _serviceProvider.GetRequiredService<CanvasOverlayWindow>();
         _toolbarWindow = _serviceProvider.GetRequiredService<FloatingToolbarWindow>();
@@ -83,7 +92,8 @@ public partial class App : Application
             panel = new PinnedToolPanelWindow(
                 request.Kind,
                 _serviceProvider.GetRequiredService<MainViewModel>(),
-                _serviceProvider.GetRequiredService<IOverlayWindowService>())
+                _serviceProvider.GetRequiredService<IOverlayWindowService>(),
+                _serviceProvider.GetRequiredService<StampGalleryViewModel>())
             {
                 Owner = _canvasWindow
             };
@@ -160,8 +170,37 @@ public partial class App : Application
             _canvasWindow.Close();
         }
 
+        if (_sessionService is not null)
+        {
+            _sessionService.SessionChanged -= OnSeafileSessionChanged;
+            _sessionService = null;
+        }
+
+        _mainViewModel = null;
         _serviceProvider?.Dispose();
         base.OnExit(e);
+    }
+
+    private void OnSeafileSessionChanged(object? sender, SeafileSessionChangedEventArgs e)
+    {
+        var mainViewModel = _mainViewModel;
+        if (mainViewModel is null)
+        {
+            return;
+        }
+
+        var nextStatus = e.ChangeKind == SeafileSessionChangeKind.Disconnected
+            ? "未连接"
+            : "Seafile 已连接";
+
+        if (Dispatcher.CheckAccess())
+        {
+            mainViewModel.CloudConnectionStatus = nextStatus;
+        }
+        else if (!Dispatcher.HasShutdownStarted)
+        {
+            Dispatcher.BeginInvoke(() => mainViewModel.CloudConnectionStatus = nextStatus);
+        }
     }
 
     private static void ConfigureServices(IServiceCollection services)
@@ -174,17 +213,24 @@ public partial class App : Application
         services.AddSingleton<ICustomStampRepository>(_ => new FileCustomStampRepository());
         services.AddSingleton<IUserPreferencesService>(_ => new JsonUserPreferencesService());
 
-        // Platform services (Win32 displays, overlay windowing, classroom infrared touch, DPAPI store)
+        // Platform services (Win32 displays, overlay windowing, classroom infrared touch, DPAPI store, Seafile sync)
         services.AddSingleton<IDisplayService, Win32DisplayService>();
         services.AddSingleton<IOverlayWindowService, Win32OverlayWindowService>();
         services.AddSingleton<ITouchContactClassifier, TouchContactClassifier>();
         services.AddSingleton<IConnectionStore>(_ => new DpapiConnectionStore());
+        services.AddSingleton<ISeafileSessionService>(sp =>
+            new SeafileSessionService(sp.GetRequiredService<IConnectionStore>()));
+        services.AddSingleton<IGallerySyncService>(sp =>
+            new SeafileGallerySyncService(
+                sp.GetRequiredService<ISeafileSessionService>(),
+                sp.GetRequiredService<ICustomStampRepository>()));
 
         // App services & MVVM
         services.AddSingleton<IFileDialogService, WpfFileDialogService>();
         services.AddSingleton<IPngExportService, WpfPngExportService>();
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<CloudAlbumViewModel>();
+        services.AddSingleton<StampGalleryViewModel>();
 
         // Views
         services.AddSingleton<CanvasOverlayWindow>();

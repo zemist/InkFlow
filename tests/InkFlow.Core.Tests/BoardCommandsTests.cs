@@ -109,23 +109,28 @@ public class BoardCommandsTests
     }
 
     [Fact]
-    public void ClearPageCommand_ExecuteAndUndo_ClearsAndRestoresAllStrokes()
+    public void ClearPageCommand_ExecuteAndUndo_ClearsAndRestoresAllStrokesAndImages()
     {
         var s1 = CreateStroke(offset: 1);
         var s2 = CreateStroke(offset: 2);
-        var page = new BoardPage(Guid.NewGuid(), BoardBackground.Blackboard, [s1, s2]);
+        var img1 = new BoardImageItem(Guid.NewGuid(), "image/jpeg", [1, 2, 3], 100, 120, 200, 150, 15);
+        var page = new BoardPage(Guid.NewGuid(), BoardBackground.Blackboard, [s1, s2], images: [img1]);
 
         var cmd = new ClearPageCommand(page);
         Assert.False(string.IsNullOrWhiteSpace(cmd.Description));
 
         cmd.Execute();
         Assert.Empty(page.Strokes);
+        Assert.Empty(page.Images);
 
         cmd.Undo();
         Assert.Equal([s1.Id, s2.Id], page.Strokes.Select(s => s.Id).ToArray());
+        var restoredImg = Assert.Single(page.Images);
+        Assert.Equal(img1.Id, restoredImg.Id);
 
         cmd.Execute();
         Assert.Empty(page.Strokes);
+        Assert.Empty(page.Images);
     }
 
     [Fact]

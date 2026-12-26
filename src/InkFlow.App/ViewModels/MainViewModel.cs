@@ -214,6 +214,9 @@ public sealed partial class MainViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(RedoCommand))]
     private bool _canRedo;
 
+    [ObservableProperty]
+    private string _cloudConnectionStatus = "未连接";
+
     public bool IsWhiteboardMode => CanvasMode == CanvasMode.Whiteboard;
     public bool IsDesktopAnnotationMode => CanvasMode == CanvasMode.DesktopAnnotation;
     public bool IsPointerTool => ActiveTool == ToolKind.Pointer;
@@ -247,7 +250,11 @@ public sealed partial class MainViewModel : ObservableObject
     public event EventHandler<PinnedPanelKind>? TogglePinPanelRequested;
     public event EventHandler<CustomStamp>? PlaceStampRequested;
     public event EventHandler? ResetViewportRequested;
+    public event EventHandler<bool>? CloudAlbumOpenRequested;
+    public event EventHandler<Guid>? BoardImageSelectedRequested;
     public event EventHandler? ExitRequested;
+
+    public Func<(double CenterX, double CenterY, double ViewportWidthDip, double ViewportHeightDip)>? ViewportInfoProvider { get; set; }
 
     public DrawingStyle GetCurrentDrawingStyle()
     {
@@ -733,6 +740,51 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void OpenCloudAlbum()
+    {
+        CloudAlbumOpenRequested?.Invoke(this, false);
+    }
+
+    [RelayCommand]
+    private void OpenCloudSettings()
+    {
+        CloudAlbumOpenRequested?.Invoke(this, true);
+    }
+
+    public void PrepareWhiteboardForImageInsert(bool insertToNewPage)
+    {
+        if (CanvasMode != CanvasMode.Whiteboard)
+        {
+            CanvasMode = CanvasMode.Whiteboard;
+        }
+
+        if (insertToNewPage)
+        {
+            var currentBg = _whiteboardSession.CurrentPage.Background;
+            var nextBg = currentBg == BoardBackground.Transparent ? BoardBackground.WarmYellow : currentBg;
+            var nextPattern = _whiteboardSession.CurrentPage.PaperPattern;
+            _whiteboardSession.AddPage(nextBg, nextPattern);
+            ResetViewport();
+            StatusMessage = $"已新建第 {CurrentPageNumber} 页";
+        }
+    }
+
+    public void InsertImageToWhiteboard(BoardImageItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+
+        if (CanvasMode != CanvasMode.Whiteboard)
+        {
+            CanvasMode = CanvasMode.Whiteboard;
+        }
+
+        _whiteboardSession.AddImage(item, "插入图片");
+        ActiveTool = ToolKind.Select;
+        BoardImageSelectedRequested?.Invoke(this, item.Id);
+        StatusMessage = "已插入图片，可拖动、缩放、旋转或在其上批注";
+    }
+
+    [RelayCommand]
     private void ExitApp()
     {
         SavePreferences();
@@ -880,10 +932,13 @@ public sealed partial class MainViewModel : ObservableObject
         for (int i = 0; i < _whiteboardSession.Document.Pages.Count; i++)
         {
             var page = _whiteboardSession.Document.Pages[i];
+            var detail = page.Images.Count > 0
+                ? $"{page.Strokes.Count} 笔 · {page.Images.Count} 图 · {FormatPatternName(page.PaperPattern)}"
+                : $"{page.Strokes.Count} 笔 · {FormatPatternName(page.PaperPattern)}";
             PageSummaries.Add(new PageSummaryItem(
                 i,
                 $"第 {i + 1} 页",
-                $"{page.Strokes.Count} 笔 · {FormatPatternName(page.PaperPattern)}",
+                detail,
                 i == _whiteboardSession.CurrentPageIndex));
         }
 

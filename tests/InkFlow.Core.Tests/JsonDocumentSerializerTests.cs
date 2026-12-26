@@ -127,6 +127,7 @@ public class JsonDocumentSerializerTests
     [InlineData("{ \"schemaVersion\": 1, \"pages\": [ { \"id\": \"not-a-guid\", \"background\": \"White\", \"strokes\": [] } ] }")]
     [InlineData("{ \"schemaVersion\": 1, \"pages\": [ { \"id\": \"11111111-1111-1111-1111-111111111111\", \"background\": \"NeonPink\", \"strokes\": [] } ] }")]
     [InlineData("{ \"schemaVersion\": 1, \"pages\": [ { \"id\": \"11111111-1111-1111-1111-111111111111\", \"background\": \"White\", \"strokes\": null } ] }")]
+    [InlineData("{ \"schemaVersion\": 1, \"pages\": [ { \"id\": \"11111111-1111-1111-1111-111111111111\", \"background\": \"White\", \"strokes\": [], \"images\": null } ] }")]
     [InlineData("{ \"schemaVersion\": 1, \"pages\": [ { \"id\": \"11111111-1111-1111-1111-111111111111\", \"background\": \"White\", \"strokes\": [ { \"id\": \"22222222-2222-2222-2222-222222222222\", \"style\": null, \"points\": [] } ] } ] }")]
     [InlineData("{ \"schemaVersion\": 1, \"pages\": [ { \"id\": \"11111111-1111-1111-1111-111111111111\", \"background\": \"White\", \"strokes\": [ { \"id\": \"22222222-2222-2222-2222-222222222222\", \"style\": { \"color\": \"#12345\", \"thickness\": 3.0, \"isHighlighter\": false }, \"points\": [] } ] } ] }")]
     [InlineData("{ \"schemaVersion\": 1, \"pages\": [ { \"id\": \"11111111-1111-1111-1111-111111111111\", \"background\": \"White\", \"strokes\": [ { \"id\": \"22222222-2222-2222-2222-222222222222\", \"style\": { \"color\": \"#FF000000\", \"thickness\": -1.0, \"isHighlighter\": false }, \"points\": [] } ] } ] }")]

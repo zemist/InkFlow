@@ -439,12 +439,48 @@
             </Border>
         </Popup>
 
-        <!-- Popup: Unified More Menu (Highlighter + Display Switcher + Files) -->
+        <!-- Popup: Unified More Menu (Cloud Album + Highlighter + Display Switcher + Files) -->
         <Popup x:Name="MorePopup" PlacementTarget="{Binding ElementName=MoreButton}"
                Placement="Top" VerticalOffset="-8" StaysOpen="False" AllowsTransparency="True">
             <Border Style="{StaticResource PopupCardStyle}" Width="274">
                 <ScrollViewer MaxHeight="520" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
+                        <!-- Section 0: Cloud Album & Seafile Connection -->
+                        <TextBlock Text="云相册与同步" Foreground="#94A3B8" FontSize="11" Margin="4,0,0,4" />
+                        <Button Style="{StaticResource PopupItemButtonStyle}"
+                                HorizontalContentAlignment="Stretch"
+                                Background="#2038BDF8"
+                                Command="{Binding OpenCloudAlbumCommand}"
+                                Click="OnPopupActionCompleted">
+                            <Grid>
+                                <TextBlock Text="☁️ 云相册"
+                                           Foreground="#E0F2FE"
+                                           FontWeight="SemiBold"
+                                           FontSize="12.5"
+                                           VerticalAlignment="Center"
+                                           HorizontalAlignment="Left" />
+                                <Border HorizontalAlignment="Right"
+                                        VerticalAlignment="Center"
+                                        Background="#30FFFFFF"
+                                        CornerRadius="8"
+                                        Padding="7,2">
+                                    <TextBlock Text="{Binding CloudConnectionStatus}"
+                                               Foreground="#BAE6FD"
+                                               FontSize="10.5" />
+                                </Border>
+                            </Grid>
+                        </Button>
+                        <Button Style="{StaticResource PopupItemButtonStyle}"
+                                Height="32"
+                                Margin="0,3,0,0"
+                                Content="⚙️ Seafile 连接设置"
+                                Foreground="#CBD5E1"
+                                FontSize="12"
+                                Command="{Binding OpenCloudSettingsCommand}"
+                                Click="OnPopupActionCompleted" />
+
+                        <Border Height="1" Background="#28FFFFFF" Margin="0,8" />
+
                         <!-- Section 1: Low-Frequency Tool (Highlighter) -->
                         <TextBlock Text="不常用工具" Foreground="#94A3B8" FontSize="11" Margin="4,0,0,4" />
                         <Button Style="{StaticResource PopupItemButtonStyle}"

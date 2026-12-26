@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using InkFlow.App.Adapters;
+using InkFlow.App.Controls;
 using InkFlow.App.Services;
 using InkFlow.App.ViewModels;
 using InkFlow.Core.Editing;
@@ -57,6 +58,12 @@ public partial class CanvasOverlayWindow : Window
 
     // Selection & transform state
     private readonly HashSet<Guid> _selectedStrokeIds = [];
+    private Guid? _selectedImageId;
+    private BoardImageItem? _originalSelectedImage;
+    private double _currentImageCenterX;
+    private double _currentImageCenterY;
+    private double _currentImageWidth;
+    private double _currentImageHeight;
     private readonly List<StrokePoint> _lassoPoints = [];
     private bool _isLassoSelecting;
     private bool _isDraggingSelection;
@@ -68,6 +75,7 @@ public partial class CanvasOverlayWindow : Window
     private bool _isRotatingSelection;
     private StrokePoint _rotationCenter;
     private double _rotationStartPointerAngle;
+    private double _rotationBaseAngle;
     private double _currentRotationAngle;
 
     static CanvasOverlayWindow()
@@ -104,6 +112,8 @@ public partial class CanvasOverlayWindow : Window
         _viewModel.ExportPngRequested += OnExportPngRequested;
         _viewModel.PlaceStampRequested += OnPlaceStampRequested;
         _viewModel.ResetViewportRequested += OnResetViewportRequested;
+        _viewModel.BoardImageSelectedRequested += OnBoardImageSelectedRequested;
+        _viewModel.ViewportInfoProvider = GetCurrentViewportInfo;
 
         SourceInitialized += OnSourceInitialized;
         KeyDown += OnWindowKeyDown;
@@ -174,7 +184,7 @@ public partial class CanvasOverlayWindow : Window
 
     private void ApplyViewModelState()
     {
-        if (_viewModel.ActiveTool != ToolKind.Select && _selectedStrokeIds.Count > 0)
+        if (_viewModel.ActiveTool != ToolKind.Select && (_selectedStrokeIds.Count > 0 || _selectedImageId.HasValue))
         {
             ClearSelectionVisual();
         }
@@ -189,6 +199,7 @@ public partial class CanvasOverlayWindow : Window
         }
 
         SyncStrokesFromSession();
+        SyncImagesFromSession();
         ApplyBackgroundAndClickThrough();
         ApplyViewportTransform();
         ApplyEditingModeAndStyle();
@@ -224,6 +235,49 @@ public partial class CanvasOverlayWindow : Window
         {
             _isSyncingFromSession = false;
         }
+    }
+
+    private void SyncImagesFromSession()
+    {
+        BoardImageLayer.SetImages(_viewModel.ActiveSession.CurrentPage.Images);
+    }
+
+    private (double CenterX, double CenterY, double ViewportWidthDip, double ViewportHeightDip) GetCurrentViewportInfo()
+    {
+        if (RootCanvasHost.ActualWidth > 1 && RootCanvasHost.ActualHeight > 1)
+        {
+            try
+            {
+                var center = RootCanvasHost.TransformToDescendant(CanvasViewport)
+                    .Transform(new Point(RootCanvasHost.ActualWidth * 0.5, RootCanvasHost.ActualHeight * 0.5));
+                var zoom = Math.Max(0.1, ViewportScaleTransform.ScaleX);
+                var widthDip = RootCanvasHost.ActualWidth / zoom;
+                var heightDip = RootCanvasHost.ActualHeight / zoom;
+                if (double.IsFinite(center.X) && double.IsFinite(center.Y) && widthDip > 1 && heightDip > 1)
+                {
+                    return (center.X, center.Y, widthDip, heightDip);
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // Visual tree not connected yet; fall back to display bounds.
+            }
+        }
+
+        if (_viewModel.SelectedDisplay is { } display)
+        {
+            var scale = display.Info.SafeScaleFactor;
+            var w = Math.Max(320.0, display.Info.BoundsPx.Width / scale);
+            var h = Math.Max(240.0, display.Info.BoundsPx.Height / scale);
+            return (w * 0.5, h * 0.5, w, h);
+        }
+
+        return (640.0, 360.0, 1280.0, 720.0);
+    }
+
+    private void OnBoardImageSelectedRequested(object? sender, Guid imageId)
+    {
+        SelectImageById(imageId);
     }
 
     private void ApplyBackgroundAndClickThrough()
@@ -533,20 +587,32 @@ public partial class CanvasOverlayWindow : Window
                 _lassoPoints.Add(new StrokePoint(end.X, end.Y));
             }
 
-            IReadOnlyList<StrokeData> hits;
             if (_lassoPoints.Count < 3 || IsTinyLassoTap(_lassoPoints))
             {
-                // Single tap / tiny click selects strokes right under the pointer
-                var tapRect = new StrokeBounds(end.X - 14, end.Y - 14, end.X + 14, end.Y + 14);
-                hits = StrokeTransformService.SelectByRectangle(_viewModel.ActiveSession.CurrentPage.Strokes, tapRect);
+                // Single tap / tiny click: check stroke hit first, then image hit.
+                var tapRect = new StrokeBounds(end.X - 10, end.Y - 10, end.X + 10, end.Y + 10);
+                var strokeHits = StrokeTransformService.SelectByRectangle(_viewModel.ActiveSession.CurrentPage.Strokes, tapRect);
+                _lassoPoints.Clear();
+                if (strokeHits.Count > 0)
+                {
+                    SetSelectedStrokeIds(strokeHits.Select(s => s.Id));
+                }
+                else if (BoardImageLayer.HitTest(end) is { } hitImage)
+                {
+                    SelectImageById(hitImage.Id);
+                }
+                else
+                {
+                    ClearSelectionVisual();
+                }
             }
             else
             {
-                hits = StrokeTransformService.SelectByLasso(_viewModel.ActiveSession.CurrentPage.Strokes, _lassoPoints);
+                var strokeHits = StrokeTransformService.SelectByLasso(_viewModel.ActiveSession.CurrentPage.Strokes, _lassoPoints);
+                _lassoPoints.Clear();
+                SetSelectedStrokeIds(strokeHits.Select(s => s.Id));
             }
 
-            _lassoPoints.Clear();
-            SetSelectedStrokeIds(hits.Select(s => s.Id));
             e.Handled = true;
             return;
         }
@@ -680,6 +746,7 @@ public partial class CanvasOverlayWindow : Window
 
     private void SetSelectedStrokeIds(IEnumerable<Guid> ids)
     {
+        _selectedImageId = null;
         _selectedStrokeIds.Clear();
         foreach (var id in ids)
         {
@@ -689,14 +756,34 @@ public partial class CanvasOverlayWindow : Window
         RefreshSelectionVisualFromSession();
     }
 
+    private void SelectImageById(Guid imageId)
+    {
+        _selectedStrokeIds.Clear();
+        SelectionHighlightInkCanvas.Strokes.Clear();
+        _selectedImageId = imageId;
+        RefreshSelectionVisualFromSession();
+    }
+
     private void ClearSelectionVisual()
     {
         _selectedStrokeIds.Clear();
+        _selectedImageId = null;
+        _originalSelectedImage = null;
         SelectionHighlightInkCanvas.Strokes.Clear();
         SelectionFrameRotateTransform.Angle = 0;
         SelectionFrameHost.Visibility = Visibility.Collapsed;
         SelectionActionBar.Visibility = Visibility.Collapsed;
         RotationAngleBadge.Visibility = Visibility.Collapsed;
+        SetStrokeOnlyActionButtonsVisibility(Visibility.Visible);
+    }
+
+    private void SetStrokeOnlyActionButtonsVisibility(Visibility visibility)
+    {
+        SelectionFlipHButton.Visibility = visibility;
+        SelectionFlipVButton.Visibility = visibility;
+        SelectionDuplicateButton.Visibility = visibility;
+        SelectionSaveStampButton.Visibility = visibility;
+        SelectionDeleteButton.Visibility = Visibility.Visible;
     }
 
     private void RenderSelectionHalo(IReadOnlyList<StrokeData> strokes)
@@ -731,6 +818,24 @@ public partial class CanvasOverlayWindow : Window
             .ToList();
     }
 
+    private BoardImageItem? GetCurrentlySelectedImage()
+    {
+        if (_selectedImageId is not { } imageId)
+        {
+            return null;
+        }
+
+        foreach (var image in _viewModel.ActiveSession.CurrentPage.Images)
+        {
+            if (image.Id == imageId)
+            {
+                return image;
+            }
+        }
+
+        return null;
+    }
+
     private void PositionSelectionFrame(StrokeBounds bounds)
     {
         const double pad = 10.0;
@@ -739,13 +844,48 @@ public partial class CanvasOverlayWindow : Window
         double left = bounds.CenterX - width * 0.5;
         double top = bounds.CenterY - height * 0.5;
 
-        Canvas.SetLeft(SelectionFrameHost, left);
-        Canvas.SetTop(SelectionFrameHost, top);
-        SelectionFrameHost.Width = width;
-        SelectionFrameHost.Height = height;
+        PositionSelectionFrameFromAabb(left, top, width, height, left, top, top + height);
+    }
+
+    private void PositionSelectionFrameForRotatedImage(
+        double centerX,
+        double centerY,
+        double width,
+        double height,
+        double rotationDegrees)
+    {
+        double frameLeft = centerX - width * 0.5;
+        double frameTop = centerY - height * 0.5;
+
+        double rad = rotationDegrees * Math.PI / 180.0;
+        double cos = Math.Abs(Math.Cos(rad));
+        double sin = Math.Abs(Math.Sin(rad));
+        double halfW = width * 0.5 * cos + height * 0.5 * sin;
+        double halfH = width * 0.5 * sin + height * 0.5 * cos;
+
+        double aabbLeft = centerX - halfW;
+        double aabbTop = centerY - halfH;
+        double aabbBottom = centerY + halfH;
+
+        PositionSelectionFrameFromAabb(frameLeft, frameTop, width, height, aabbLeft, aabbTop, aabbBottom);
+    }
+
+    private void PositionSelectionFrameFromAabb(
+        double frameLeft,
+        double frameTop,
+        double frameWidth,
+        double frameHeight,
+        double aabbLeft,
+        double aabbTop,
+        double aabbBottom)
+    {
+        Canvas.SetLeft(SelectionFrameHost, frameLeft);
+        Canvas.SetTop(SelectionFrameHost, frameTop);
+        SelectionFrameHost.Width = frameWidth;
+        SelectionFrameHost.Height = frameHeight;
 
         // Flip rotation handle below the selection if too close to the top edge
-        bool flipHandleBottom = top < 54.0;
+        bool flipHandleBottom = aabbTop < 54.0;
         if (flipHandleBottom)
         {
             RotationHandleContainer.VerticalAlignment = VerticalAlignment.Bottom;
@@ -761,13 +901,13 @@ public partial class CanvasOverlayWindow : Window
             RotationHandleStem.Margin = new Thickness(0, 0, 0, -20);
         }
 
-        double barLeft = Math.Max(12.0, left);
-        double barTop = flipHandleBottom ? top + height + 54.0 : top + height + 12.0;
+        double barLeft = Math.Max(12.0, aabbLeft);
+        double barTop = flipHandleBottom ? aabbBottom + 54.0 : aabbBottom + 12.0;
         if (ActualHeight > 200 && barTop + 50.0 > ActualHeight - 90.0)
         {
-            barTop = flipHandleBottom
-                ? Math.Max(12.0, top + height + 54.0)
-                : Math.Max(12.0, top - 96.0);
+            barTop = !flipHandleBottom && aabbTop >= 108.0
+                ? aabbTop - 96.0
+                : Math.Max(12.0, aabbTop - 52.0);
         }
 
         Canvas.SetLeft(SelectionActionBar, barLeft);
@@ -776,8 +916,7 @@ public partial class CanvasOverlayWindow : Window
 
     private void RefreshSelectionVisualFromSession()
     {
-        var selected = GetCurrentlySelectedStrokes();
-        if (selected.Count == 0 || _viewModel.ActiveTool != ToolKind.Select)
+        if (_viewModel.ActiveTool != ToolKind.Select)
         {
             SelectionHighlightInkCanvas.Strokes.Clear();
             SelectionFrameRotateTransform.Angle = 0;
@@ -787,23 +926,74 @@ public partial class CanvasOverlayWindow : Window
             return;
         }
 
-        RenderSelectionHalo(selected);
-
-        var bounds = StrokeTransformService.ComputeBounds(selected);
-        if (bounds.IsEmpty)
+        var selectedStrokes = GetCurrentlySelectedStrokes();
+        if (selectedStrokes.Count > 0)
         {
-            ClearSelectionVisual();
+            _selectedImageId = null;
+            RenderSelectionHalo(selectedStrokes);
+
+            var bounds = StrokeTransformService.ComputeBounds(selectedStrokes);
+            if (bounds.IsEmpty)
+            {
+                ClearSelectionVisual();
+                return;
+            }
+
+            SetStrokeOnlyActionButtonsVisibility(Visibility.Visible);
+            SelectionFrameRotateTransform.Angle = 0;
+            PositionSelectionFrame(bounds);
+            SelectionFrameHost.Visibility = Visibility.Visible;
+            SelectionActionBar.Visibility = Visibility.Visible;
             return;
         }
 
+        if (_selectedImageId.HasValue)
+        {
+            var selectedImage = GetCurrentlySelectedImage();
+            if (selectedImage is null)
+            {
+                ClearSelectionVisual();
+                return;
+            }
+
+            SelectionHighlightInkCanvas.Strokes.Clear();
+            SetStrokeOnlyActionButtonsVisibility(Visibility.Collapsed);
+            SelectionFrameRotateTransform.Angle = selectedImage.RotationDegrees;
+            PositionSelectionFrameForRotatedImage(
+                selectedImage.CenterX,
+                selectedImage.CenterY,
+                selectedImage.Width,
+                selectedImage.Height,
+                selectedImage.RotationDegrees);
+            SelectionFrameHost.Visibility = Visibility.Visible;
+            SelectionActionBar.Visibility = Visibility.Visible;
+            return;
+        }
+
+        SelectionHighlightInkCanvas.Strokes.Clear();
         SelectionFrameRotateTransform.Angle = 0;
-        PositionSelectionFrame(bounds);
-        SelectionFrameHost.Visibility = Visibility.Visible;
-        SelectionActionBar.Visibility = Visibility.Visible;
+        SelectionFrameHost.Visibility = Visibility.Collapsed;
+        SelectionActionBar.Visibility = Visibility.Collapsed;
+        RotationAngleBadge.Visibility = Visibility.Collapsed;
     }
 
     private void OnSelectionFrameMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (GetCurrentlySelectedImage() is { } selectedImage)
+        {
+            _isDraggingSelection = true;
+            _selectionDragStart = e.GetPosition(MainInkCanvas);
+            _originalSelectedImage = selectedImage;
+            _currentImageCenterX = selectedImage.CenterX;
+            _currentImageCenterY = selectedImage.CenterY;
+            _currentImageWidth = selectedImage.Width;
+            _currentImageHeight = selectedImage.Height;
+            SelectionActionBar.Visibility = Visibility.Collapsed;
+            SelectionFrameBorder.CaptureMouse();
+            e.Handled = true;
+            return;
+        }
+
         var selected = GetCurrentlySelectedStrokes();
         if (selected.Count == 0)
         {
@@ -822,7 +1012,39 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnSelectionFrameMouseMove(object sender, MouseEventArgs e)
     {
-        if (!_isDraggingSelection || _selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
+        if (!_isDraggingSelection)
+        {
+            return;
+        }
+
+        if (_originalSelectedImage is not null)
+        {
+            var curImagePt = e.GetPosition(MainInkCanvas);
+            double imageDx = curImagePt.X - _selectionDragStart.X;
+            double imageDy = curImagePt.Y - _selectionDragStart.Y;
+            _currentImageCenterX = _originalSelectedImage.CenterX + imageDx;
+            _currentImageCenterY = _originalSelectedImage.CenterY + imageDy;
+
+            BoardImageLayer.PreviewImageTransform(
+                _originalSelectedImage.Id,
+                _currentImageCenterX,
+                _currentImageCenterY,
+                _originalSelectedImage.Width,
+                _originalSelectedImage.Height,
+                _originalSelectedImage.RotationDegrees);
+
+            SelectionFrameRotateTransform.Angle = _originalSelectedImage.RotationDegrees;
+            PositionSelectionFrameForRotatedImage(
+                _currentImageCenterX,
+                _currentImageCenterY,
+                _originalSelectedImage.Width,
+                _originalSelectedImage.Height,
+                _originalSelectedImage.RotationDegrees);
+            e.Handled = true;
+            return;
+        }
+
+        if (_selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
         {
             return;
         }
@@ -838,7 +1060,43 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnSelectionFrameMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (!_isDraggingSelection || _selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
+        if (!_isDraggingSelection)
+        {
+            return;
+        }
+
+        if (_originalSelectedImage is not null)
+        {
+            _isDraggingSelection = false;
+            SelectionFrameBorder.ReleaseMouseCapture();
+
+            var curImagePt = e.GetPosition(MainInkCanvas);
+            double imageDx = curImagePt.X - _selectionDragStart.X;
+            double imageDy = curImagePt.Y - _selectionDragStart.Y;
+            var orig = _originalSelectedImage;
+            _originalSelectedImage = null;
+
+            if (Math.Abs(imageDx) > 0.5 || Math.Abs(imageDy) > 0.5)
+            {
+                _viewModel.ActiveSession.UpdateImageTransform(
+                    orig.Id,
+                    orig.CenterX + imageDx,
+                    orig.CenterY + imageDy,
+                    orig.Width,
+                    orig.Height,
+                    orig.RotationDegrees,
+                    "移动图片");
+            }
+            else
+            {
+                RefreshSelectionVisualFromSession();
+            }
+
+            e.Handled = true;
+            return;
+        }
+
+        if (_selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
         {
             return;
         }
@@ -867,8 +1125,28 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnResizeHandleMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (sender is not FrameworkElement { Tag: string handle })
+        {
+            return;
+        }
+
+        if (GetCurrentlySelectedImage() is { } selectedImage)
+        {
+            _activeResizeHandle = handle;
+            _selectionDragStart = e.GetPosition(MainInkCanvas);
+            _originalSelectedImage = selectedImage;
+            _currentImageCenterX = selectedImage.CenterX;
+            _currentImageCenterY = selectedImage.CenterY;
+            _currentImageWidth = selectedImage.Width;
+            _currentImageHeight = selectedImage.Height;
+            SelectionActionBar.Visibility = Visibility.Collapsed;
+            ((FrameworkElement)sender).CaptureMouse();
+            e.Handled = true;
+            return;
+        }
+
         var selected = GetCurrentlySelectedStrokes();
-        if (selected.Count == 0 || sender is not FrameworkElement { Tag: string handle })
+        if (selected.Count == 0)
         {
             return;
         }
@@ -885,7 +1163,43 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnResizeHandleMouseMove(object sender, MouseEventArgs e)
     {
-        if (_activeResizeHandle is null || _selectionOriginalSelected is null)
+        if (_activeResizeHandle is null)
+        {
+            return;
+        }
+
+        if (_originalSelectedImage is not null)
+        {
+            var (newCx, newCy, newW, newH) = BoardImageLayerControl.ComputeRotatedResize(
+                _originalSelectedImage,
+                e.GetPosition(MainInkCanvas),
+                _activeResizeHandle);
+
+            _currentImageCenterX = newCx;
+            _currentImageCenterY = newCy;
+            _currentImageWidth = newW;
+            _currentImageHeight = newH;
+
+            BoardImageLayer.PreviewImageTransform(
+                _originalSelectedImage.Id,
+                newCx,
+                newCy,
+                newW,
+                newH,
+                _originalSelectedImage.RotationDegrees);
+
+            SelectionFrameRotateTransform.Angle = _originalSelectedImage.RotationDegrees;
+            PositionSelectionFrameForRotatedImage(
+                newCx,
+                newCy,
+                newW,
+                newH,
+                _originalSelectedImage.RotationDegrees);
+            e.Handled = true;
+            return;
+        }
+
+        if (_selectionOriginalSelected is null)
         {
             return;
         }
@@ -897,7 +1211,7 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnResizeHandleMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (_activeResizeHandle is null || _selectionOriginalSelected is null)
+        if (_activeResizeHandle is null)
         {
             return;
         }
@@ -905,6 +1219,34 @@ public partial class CanvasOverlayWindow : Window
         string handle = _activeResizeHandle;
         _activeResizeHandle = null;
         ((FrameworkElement)sender).ReleaseMouseCapture();
+
+        if (_originalSelectedImage is not null)
+        {
+            var orig = _originalSelectedImage;
+            _originalSelectedImage = null;
+
+            var (newCx, newCy, newW, newH) = BoardImageLayerControl.ComputeRotatedResize(
+                orig,
+                e.GetPosition(MainInkCanvas),
+                handle);
+
+            _viewModel.ActiveSession.UpdateImageTransform(
+                orig.Id,
+                newCx,
+                newCy,
+                newW,
+                newH,
+                orig.RotationDegrees,
+                "缩放图片");
+            RefreshSelectionVisualFromSession();
+            e.Handled = true;
+            return;
+        }
+
+        if (_selectionOriginalSelected is null)
+        {
+            return;
+        }
 
         var scaled = ComputeScaledSelection(e.GetPosition(MainInkCanvas), handle);
         CommitSelectionReplacement(scaled, "缩放选中笔迹");
@@ -915,6 +1257,28 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnRotateHandleMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (GetCurrentlySelectedImage() is { } selectedImage)
+        {
+            _isRotatingSelection = true;
+            _originalSelectedImage = selectedImage;
+            _rotationCenter = new StrokePoint(selectedImage.CenterX, selectedImage.CenterY);
+            _rotationBaseAngle = selectedImage.RotationDegrees;
+            _currentRotationAngle = NormalizeAngle(_rotationBaseAngle);
+
+            var imageStartPt = e.GetPosition(MainInkCanvas);
+            _rotationStartPointerAngle = Math.Atan2(
+                imageStartPt.Y - _rotationCenter.Y,
+                imageStartPt.X - _rotationCenter.X) * 180.0 / Math.PI;
+
+            SelectionActionBar.Visibility = Visibility.Collapsed;
+            UpdateRotationAngleBadge(imageStartPt, _currentRotationAngle, isSnapped: false);
+            RotationAngleBadge.Visibility = Visibility.Visible;
+
+            RotationHandle.CaptureMouse();
+            e.Handled = true;
+            return;
+        }
+
         var selected = GetCurrentlySelectedStrokes();
         if (selected.Count == 0)
         {
@@ -932,6 +1296,7 @@ public partial class CanvasOverlayWindow : Window
         _selectionOriginalSelected = selected;
         _selectionOriginalBounds = bounds;
         _rotationCenter = new StrokePoint(bounds.CenterX, bounds.CenterY);
+        _rotationBaseAngle = 0.0;
 
         var startPt = e.GetPosition(MainInkCanvas);
         _rotationStartPointerAngle = Math.Atan2(startPt.Y - _rotationCenter.Y, startPt.X - _rotationCenter.X) * 180.0 / Math.PI;
@@ -947,29 +1312,50 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnRotateHandleMouseMove(object sender, MouseEventArgs e)
     {
-        if (!_isRotatingSelection || _selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
+        if (!_isRotatingSelection)
         {
             return;
         }
 
         var cur = e.GetPosition(MainInkCanvas);
         double curPointerAngle = Math.Atan2(cur.Y - _rotationCenter.Y, cur.X - _rotationCenter.X) * 180.0 / Math.PI;
-        double rawDelta = curPointerAngle - _rotationStartPointerAngle;
+        double rawTotal = _rotationBaseAngle + (curPointerAngle - _rotationStartPointerAngle);
 
         bool bypassSnap = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
         double angle;
         bool isSnapped;
         if (bypassSnap)
         {
-            angle = NormalizeAngle(rawDelta);
+            angle = NormalizeAngle(rawTotal);
             isSnapped = false;
         }
         else
         {
-            (angle, isSnapped) = StrokeTransformService.SnapRotationAngle(rawDelta, thresholdDegrees: 2.5);
+            (angle, isSnapped) = StrokeTransformService.SnapRotationAngle(rawTotal, thresholdDegrees: 2.5);
         }
 
         _currentRotationAngle = angle;
+
+        if (_originalSelectedImage is not null)
+        {
+            BoardImageLayer.PreviewImageTransform(
+                _originalSelectedImage.Id,
+                _originalSelectedImage.CenterX,
+                _originalSelectedImage.CenterY,
+                _originalSelectedImage.Width,
+                _originalSelectedImage.Height,
+                angle);
+
+            SelectionFrameRotateTransform.Angle = angle;
+            UpdateRotationAngleBadge(cur, angle, isSnapped);
+            e.Handled = true;
+            return;
+        }
+
+        if (_selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
+        {
+            return;
+        }
 
         var rotated = StrokeTransformService.Rotate(_selectionOriginalSelected, _rotationCenter, angle, preserveIds: true);
         var merged = MergeStrokeReplacements(_selectionOriginalPageStrokes, rotated);
@@ -992,7 +1378,7 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnRotateHandleMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (!_isRotatingSelection || _selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
+        if (!_isRotatingSelection)
         {
             return;
         }
@@ -1000,6 +1386,34 @@ public partial class CanvasOverlayWindow : Window
         _isRotatingSelection = false;
         RotationHandle.ReleaseMouseCapture();
         RotationAngleBadge.Visibility = Visibility.Collapsed;
+
+        if (_originalSelectedImage is not null)
+        {
+            var orig = _originalSelectedImage;
+            _originalSelectedImage = null;
+
+            if (Math.Abs(_currentRotationAngle - orig.RotationDegrees) > 0.2)
+            {
+                _viewModel.ActiveSession.UpdateImageTransform(
+                    orig.Id,
+                    orig.CenterX,
+                    orig.CenterY,
+                    orig.Width,
+                    orig.Height,
+                    _currentRotationAngle,
+                    $"旋转图片 ({Math.Round(_currentRotationAngle)}°)");
+            }
+
+            RefreshSelectionVisualFromSession();
+            e.Handled = true;
+            return;
+        }
+
+        if (_selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
+        {
+            return;
+        }
+
         SelectionFrameRotateTransform.Angle = 0;
 
         if (Math.Abs(_currentRotationAngle) > 0.2)
@@ -1181,6 +1595,13 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnSelectionDeleteClick(object sender, RoutedEventArgs e)
     {
+        if (_selectedImageId is { } imageId)
+        {
+            ClearSelectionVisual();
+            _viewModel.ActiveSession.RemoveImage(imageId, "删除选中图片");
+            return;
+        }
+
         if (_selectedStrokeIds.Count == 0) return;
 
         var ids = _selectedStrokeIds.ToList();
@@ -1232,7 +1653,7 @@ public partial class CanvasOverlayWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            if (_selectedStrokeIds.Count > 0)
+            if (_selectedStrokeIds.Count > 0 || _selectedImageId.HasValue)
             {
                 ClearSelectionVisual();
             }
@@ -1243,7 +1664,7 @@ public partial class CanvasOverlayWindow : Window
 
             e.Handled = true;
         }
-        else if (e.Key == Key.Delete && _selectedStrokeIds.Count > 0)
+        else if (e.Key == Key.Delete && (_selectedStrokeIds.Count > 0 || _selectedImageId.HasValue))
         {
             OnSelectionDeleteClick(sender, e);
             e.Handled = true;
@@ -1269,5 +1690,10 @@ public partial class CanvasOverlayWindow : Window
         _viewModel.ExportPngRequested -= OnExportPngRequested;
         _viewModel.PlaceStampRequested -= OnPlaceStampRequested;
         _viewModel.ResetViewportRequested -= OnResetViewportRequested;
+        _viewModel.BoardImageSelectedRequested -= OnBoardImageSelectedRequested;
+        if (ReferenceEquals(_viewModel.ViewportInfoProvider?.Target, this))
+        {
+            _viewModel.ViewportInfoProvider = null;
+        }
     }
 }

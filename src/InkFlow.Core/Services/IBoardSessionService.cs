@@ -15,6 +15,16 @@ public interface IBoardSessionService
     void AddStrokes(IReadOnlyList<StrokeData> strokes, string description = "Add strokes");
     void RemoveStrokes(IReadOnlyCollection<Guid> strokeIds, string description = "Remove strokes");
     void ReplaceCurrentPageStrokes(IReadOnlyList<StrokeData> newStrokes, string description = "Edit strokes");
+    void AddImage(BoardImageItem image, string description = "Add image");
+    void UpdateImageTransform(
+        Guid imageId,
+        double centerX,
+        double centerY,
+        double width,
+        double height,
+        double rotationDegrees,
+        string description = "Transform image");
+    void RemoveImage(Guid imageId, string description = "Remove image");
     void ClearCurrentPage();
     void SetCurrentPageBackground(BoardBackground background);
     void SetCurrentPagePaperPattern(BoardPaperPattern pattern);

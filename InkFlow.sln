@@ -17,6 +17,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "InkFlow.Core.Tests", "tests
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "InkFlow.Platform.Tests", "tests\InkFlow.Platform.Tests\InkFlow.Platform.Tests.csproj", "{CEC2356B-3497-4014-AF13-0F119DBB21B2}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "InkFlow.App.Tests", "tests\InkFlow.App.Tests\InkFlow.App.Tests.csproj", "{70580A37-8539-49EF-BFF1-2898572EA3B7}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -87,6 +89,18 @@ Global
 		{CEC2356B-3497-4014-AF13-0F119DBB21B2}.Release|x64.Build.0 = Release|Any CPU
 		{CEC2356B-3497-4014-AF13-0F119DBB21B2}.Release|x86.ActiveCfg = Release|Any CPU
 		{CEC2356B-3497-4014-AF13-0F119DBB21B2}.Release|x86.Build.0 = Release|Any CPU
+		{70580A37-8539-49EF-BFF1-2898572EA3B7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{70580A37-8539-49EF-BFF1-2898572EA3B7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{70580A37-8539-49EF-BFF1-2898572EA3B7}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{70580A37-8539-49EF-BFF1-2898572EA3B7}.Debug|x64.Build.0 = Debug|Any CPU
+		{70580A37-8539-49EF-BFF1-2898572EA3B7}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{70580A37-8539-49EF-BFF1-2898572EA3B7}.Debug|x86.Build.0 = Debug|Any CPU
+		{70580A37-8539-49EF-BFF1-2898572EA3B7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{70580A37-8539-49EF-BFF1-2898572EA3B7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{70580A37-8539-49EF-BFF1-2898572EA3B7}.Release|x64.ActiveCfg = Release|Any CPU
+		{70580A37-8539-49EF-BFF1-2898572EA3B7}.Release|x64.Build.0 = Release|Any CPU
+		{70580A37-8539-49EF-BFF1-2898572EA3B7}.Release|x86.ActiveCfg = Release|Any CPU
+		{70580A37-8539-49EF-BFF1-2898572EA3B7}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -97,5 +111,6 @@ Global
 		{8A8E5E1B-2909-424A-95D4-9F0A389A242E} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{3307A4FA-1F90-443E-8D04-70E73B2EA1A6} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{CEC2356B-3497-4014-AF13-0F119DBB21B2} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{70580A37-8539-49EF-BFF1-2898572EA3B7} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal

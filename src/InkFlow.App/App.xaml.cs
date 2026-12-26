@@ -7,7 +7,9 @@ using InkFlow.Core.Preferences;
 using InkFlow.Core.Services;
 using InkFlow.Core.Shapes;
 using InkFlow.Core.Stamps;
+using InkFlow.Core.Sync;
 using InkFlow.Platform.Displays;
+using InkFlow.Platform.Security;
 using InkFlow.Platform.Touch;
 using InkFlow.Platform.Windowing;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +22,7 @@ public partial class App : Application
     private ServiceProvider? _serviceProvider;
     private CanvasOverlayWindow? _canvasWindow;
     private FloatingToolbarWindow? _toolbarWindow;
+    private CloudAlbumWindow? _cloudAlbumWindow;
     private bool _isShuttingDown;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -42,6 +45,7 @@ public partial class App : Application
 
         var viewModel = _serviceProvider.GetRequiredService<MainViewModel>();
         viewModel.ExitRequested += (_, _) => RequestShutdown();
+        viewModel.CloudAlbumOpenRequested += OnCloudAlbumOpenRequested;
 
         _canvasWindow = _serviceProvider.GetRequiredService<CanvasOverlayWindow>();
         _toolbarWindow = _serviceProvider.GetRequiredService<FloatingToolbarWindow>();
@@ -95,6 +99,27 @@ public partial class App : Application
         panel.ShowAnchoredAbove(request.AnchorCenterDip, request.AnchorTopDip);
     }
 
+    private void OnCloudAlbumOpenRequested(object? sender, bool openSettings)
+    {
+        if (_serviceProvider is null || _canvasWindow is null)
+        {
+            return;
+        }
+
+        foreach (var otherPanel in _toolPanels.Values)
+        {
+            otherPanel.HideIfNotPinned();
+        }
+
+        if (_cloudAlbumWindow is null)
+        {
+            _cloudAlbumWindow = _serviceProvider.GetRequiredService<CloudAlbumWindow>();
+            _cloudAlbumWindow.Owner = _canvasWindow;
+        }
+
+        _cloudAlbumWindow.ShowOrToggleAlbum(openSettings);
+    }
+
     private void RequestShutdown()
     {
         if (_isShuttingDown)
@@ -117,6 +142,13 @@ public partial class App : Application
         }
 
         _toolPanels.Clear();
+
+        if (_cloudAlbumWindow is { IsLoaded: true })
+        {
+            _cloudAlbumWindow.Close();
+        }
+
+        _cloudAlbumWindow = null;
 
         if (_toolbarWindow is { IsLoaded: true })
         {
@@ -142,18 +174,21 @@ public partial class App : Application
         services.AddSingleton<ICustomStampRepository>(_ => new FileCustomStampRepository());
         services.AddSingleton<IUserPreferencesService>(_ => new JsonUserPreferencesService());
 
-        // Platform services (Win32 displays, overlay windowing, classroom infrared touch)
+        // Platform services (Win32 displays, overlay windowing, classroom infrared touch, DPAPI store)
         services.AddSingleton<IDisplayService, Win32DisplayService>();
         services.AddSingleton<IOverlayWindowService, Win32OverlayWindowService>();
         services.AddSingleton<ITouchContactClassifier, TouchContactClassifier>();
+        services.AddSingleton<IConnectionStore>(_ => new DpapiConnectionStore());
 
         // App services & MVVM
         services.AddSingleton<IFileDialogService, WpfFileDialogService>();
         services.AddSingleton<IPngExportService, WpfPngExportService>();
         services.AddSingleton<MainViewModel>();
+        services.AddSingleton<CloudAlbumViewModel>();
 
         // Views
         services.AddSingleton<CanvasOverlayWindow>();
         services.AddSingleton<FloatingToolbarWindow>();
+        services.AddSingleton<CloudAlbumWindow>();
     }
 }

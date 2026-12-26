@@ -108,12 +108,36 @@ public sealed class JsonDocumentSerializer : IDocumentSerializer
             strokeDtos.Add(ToStrokeDto(stroke));
         }
 
+        var imageDtos = new List<BoardImageItemDto>(page.Images.Count);
+        foreach (var image in page.Images)
+        {
+            imageDtos.Add(ToImageDto(image));
+        }
+
         return new BoardPageDto
         {
             Id = page.Id,
             Background = page.Background,
             PaperPattern = page.PaperPattern,
-            Strokes = strokeDtos
+            Strokes = strokeDtos,
+            Images = imageDtos
+        };
+    }
+
+    private static BoardImageItemDto ToImageDto(BoardImageItem image)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+
+        return new BoardImageItemDto
+        {
+            Id = image.Id,
+            MediaType = image.MediaType,
+            ImageBytes = image.ImageBytes,
+            CenterX = image.CenterX,
+            CenterY = image.CenterY,
+            Width = image.Width,
+            Height = image.Height,
+            RotationDegrees = image.RotationDegrees
         };
     }
 
@@ -163,6 +187,11 @@ public sealed class JsonDocumentSerializer : IDocumentSerializer
             throw new FormatException("Page 'strokes' array must not be null.");
         }
 
+        if (pageDto.Images is null)
+        {
+            throw new FormatException("Page 'images' array must not be null.");
+        }
+
         var strokes = new List<StrokeData>(pageDto.Strokes.Count);
         foreach (var strokeDto in pageDto.Strokes)
         {
@@ -174,7 +203,59 @@ public sealed class JsonDocumentSerializer : IDocumentSerializer
             strokes.Add(FromStrokeDto(strokeDto));
         }
 
-        return new BoardPage(pageDto.Id, pageDto.Background, strokes, pageDto.PaperPattern);
+        var images = new List<BoardImageItem>(pageDto.Images.Count);
+        foreach (var imageDto in pageDto.Images)
+        {
+            if (imageDto is null)
+            {
+                throw new FormatException("Image entries in 'images' must not be null.");
+            }
+
+            images.Add(FromImageDto(imageDto));
+        }
+
+        return new BoardPage(pageDto.Id, pageDto.Background, strokes, pageDto.PaperPattern, images);
+    }
+
+    private static BoardImageItem FromImageDto(BoardImageItemDto imageDto)
+    {
+        if (imageDto.Id == Guid.Empty)
+        {
+            throw new FormatException("Image 'id' must not be empty.");
+        }
+
+        if (string.IsNullOrWhiteSpace(imageDto.MediaType))
+        {
+            throw new FormatException("Image 'mediaType' must not be null or whitespace.");
+        }
+
+        if (imageDto.ImageBytes is null || imageDto.ImageBytes.Length == 0)
+        {
+            throw new FormatException("Image 'imageBytes' must not be null or empty.");
+        }
+
+        if (!double.IsFinite(imageDto.CenterX) ||
+            !double.IsFinite(imageDto.CenterY) ||
+            !double.IsFinite(imageDto.RotationDegrees))
+        {
+            throw new FormatException("Image center coordinates and rotation must be finite numbers.");
+        }
+
+        if (!double.IsFinite(imageDto.Width) || imageDto.Width <= 0 ||
+            !double.IsFinite(imageDto.Height) || imageDto.Height <= 0)
+        {
+            throw new FormatException("Image width and height must be finite and greater than zero.");
+        }
+
+        return new BoardImageItem(
+            imageDto.Id,
+            imageDto.MediaType,
+            imageDto.ImageBytes,
+            imageDto.CenterX,
+            imageDto.CenterY,
+            imageDto.Width,
+            imageDto.Height,
+            imageDto.RotationDegrees);
     }
 
     private static StrokeData FromStrokeDto(StrokeDataDto strokeDto)
@@ -256,6 +337,34 @@ internal sealed class BoardPageDto
 
     [JsonRequired]
     public List<StrokeDataDto>? Strokes { get; set; }
+
+    public List<BoardImageItemDto>? Images { get; set; } = [];
+}
+
+internal sealed class BoardImageItemDto
+{
+    [JsonRequired]
+    public Guid Id { get; set; }
+
+    [JsonRequired]
+    public string? MediaType { get; set; }
+
+    [JsonRequired]
+    public byte[]? ImageBytes { get; set; }
+
+    [JsonRequired]
+    public double CenterX { get; set; }
+
+    [JsonRequired]
+    public double CenterY { get; set; }
+
+    [JsonRequired]
+    public double Width { get; set; }
+
+    [JsonRequired]
+    public double Height { get; set; }
+
+    public double RotationDegrees { get; set; }
 }
 
 internal sealed class StrokeDataDto

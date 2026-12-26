@@ -163,10 +163,195 @@ public sealed class ReplacePageStrokesCommand : IUndoableCommand
     }
 }
 
+public sealed class AddImageCommand : IUndoableCommand
+{
+    private readonly BoardPage _page;
+    private readonly BoardImageItem _image;
+    private bool _wasAdded;
+
+    public AddImageCommand(BoardPage page, BoardImageItem image, string? description = null)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(image);
+
+        _page = page;
+        _image = image;
+        Description = description ?? "Add image";
+    }
+
+    public string Description { get; }
+
+    public void Execute()
+    {
+        _wasAdded = false;
+        foreach (var existing in _page.Images)
+        {
+            if (existing.Id == _image.Id)
+            {
+                return;
+            }
+        }
+
+        _page.AddImage(_image);
+        _wasAdded = true;
+    }
+
+    public void Undo()
+    {
+        if (_wasAdded)
+        {
+            _page.RemoveImage(_image.Id);
+        }
+    }
+}
+
+public sealed class RemoveImageCommand : IUndoableCommand
+{
+    private readonly BoardPage _page;
+    private readonly Guid _imageId;
+    private int _originalIndex = -1;
+    private BoardImageItem? _removedImage;
+    private bool _hasCaptured;
+
+    public RemoveImageCommand(BoardPage page, Guid imageId, string? description = null)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        _page = page;
+        _imageId = imageId;
+        Description = description ?? "Remove image";
+    }
+
+    public string Description { get; }
+
+    public void Execute()
+    {
+        if (!_hasCaptured)
+        {
+            var images = _page.Images;
+            for (var i = 0; i < images.Count; i++)
+            {
+                if (images[i].Id == _imageId)
+                {
+                    _originalIndex = i;
+                    _removedImage = images[i];
+                    break;
+                }
+            }
+
+            _hasCaptured = true;
+        }
+
+        if (_removedImage is not null)
+        {
+            _page.RemoveImage(_removedImage.Id);
+        }
+    }
+
+    public void Undo()
+    {
+        if (_removedImage is null)
+        {
+            return;
+        }
+
+        foreach (var existing in _page.Images)
+        {
+            if (existing.Id == _removedImage.Id)
+            {
+                return;
+            }
+        }
+
+        var restored = new List<BoardImageItem>(_page.Images.Count + 1);
+        restored.AddRange(_page.Images);
+        var insertAt = Math.Clamp(_originalIndex, 0, restored.Count);
+        restored.Insert(insertAt, _removedImage);
+        _page.ReplaceAllImages(restored);
+    }
+}
+
+public sealed class UpdateImageTransformCommand : IUndoableCommand
+{
+    private readonly BoardPage _page;
+    private readonly Guid _imageId;
+    private readonly double _centerX;
+    private readonly double _centerY;
+    private readonly double _width;
+    private readonly double _height;
+    private readonly double _rotationDegrees;
+    private BoardImageItem? _before;
+    private BoardImageItem? _after;
+    private bool _hasCaptured;
+
+    public UpdateImageTransformCommand(
+        BoardPage page,
+        Guid imageId,
+        double centerX,
+        double centerY,
+        double width,
+        double height,
+        double rotationDegrees,
+        string? description = null)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        _page = page;
+        _imageId = imageId;
+        _centerX = centerX;
+        _centerY = centerY;
+        _width = width;
+        _height = height;
+        _rotationDegrees = rotationDegrees;
+        Description = description ?? "Transform image";
+    }
+
+    public string Description { get; }
+
+    public void Execute()
+    {
+        if (!_hasCaptured)
+        {
+            foreach (var image in _page.Images)
+            {
+                if (image.Id == _imageId)
+                {
+                    _before = image;
+                    _after = image with
+                    {
+                        CenterX = _centerX,
+                        CenterY = _centerY,
+                        Width = _width,
+                        Height = _height,
+                        RotationDegrees = _rotationDegrees
+                    };
+                    break;
+                }
+            }
+
+            _hasCaptured = true;
+        }
+
+        if (_after is not null)
+        {
+            _page.UpdateImage(_after);
+        }
+    }
+
+    public void Undo()
+    {
+        if (_before is not null)
+        {
+            _page.UpdateImage(_before);
+        }
+    }
+}
+
 public sealed class ClearPageCommand : IUndoableCommand
 {
     private readonly BoardPage _page;
     private IReadOnlyList<StrokeData> _previousStrokes;
+    private IReadOnlyList<BoardImageItem> _previousImages;
     private bool _hasCapturedPrevious;
 
     public ClearPageCommand(BoardPage page, string? description = null)
@@ -175,6 +360,7 @@ public sealed class ClearPageCommand : IUndoableCommand
 
         _page = page;
         _previousStrokes = [.. page.Strokes];
+        _previousImages = [.. page.Images];
         Description = description ?? "Clear page";
     }
 
@@ -185,6 +371,7 @@ public sealed class ClearPageCommand : IUndoableCommand
         if (!_hasCapturedPrevious)
         {
             _previousStrokes = [.. _page.Strokes];
+            _previousImages = [.. _page.Images];
             _hasCapturedPrevious = true;
         }
 
@@ -194,6 +381,7 @@ public sealed class ClearPageCommand : IUndoableCommand
     public void Undo()
     {
         _page.ReplaceAllStrokes(_previousStrokes);
+        _page.ReplaceAllImages(_previousImages);
     }
 }
 

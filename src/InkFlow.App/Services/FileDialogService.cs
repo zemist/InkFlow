@@ -7,6 +7,7 @@ public interface IFileDialogService
     string? ShowSaveDocumentDialog(string defaultFileName);
     string? ShowOpenDocumentDialog();
     string? ShowExportPngDialog(string defaultFileName);
+    string? ShowSelectFolderDialog(string title);
 }
 
 public sealed class WpfFileDialogService : IFileDialogService
@@ -49,5 +50,16 @@ public sealed class WpfFileDialogService : IFileDialogService
         };
 
         return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
+    public string? ShowSelectFolderDialog(string title)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = title,
+            Multiselect = false
+        };
+
+        return dialog.ShowDialog() == true ? dialog.FolderName : null;
     }
 }

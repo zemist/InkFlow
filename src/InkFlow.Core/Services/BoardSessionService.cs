@@ -85,9 +85,113 @@ public sealed class BoardSessionService : IBoardSessionService
         TouchAndNotifyContentChanged();
     }
 
+    public void AddImage(BoardImageItem image, string description = "Add image")
+    {
+        ArgumentNullException.ThrowIfNull(image);
+
+        if (image.Id == Guid.Empty)
+        {
+            throw new ArgumentException("Image Id must not be empty.", nameof(image));
+        }
+
+        if (string.IsNullOrWhiteSpace(image.MediaType))
+        {
+            throw new ArgumentException("Image MediaType must not be null or whitespace.", nameof(image));
+        }
+
+        if (image.ImageBytes is not { Length: > 0 })
+        {
+            throw new ArgumentException("ImageBytes must not be empty.", nameof(image));
+        }
+
+        ValidateImageTransform(image.CenterX, image.CenterY, image.Width, image.Height, image.RotationDegrees, nameof(image));
+
+        foreach (var existing in CurrentPage.Images)
+        {
+            if (existing.Id == image.Id)
+            {
+                return;
+            }
+        }
+
+        var command = new AddImageCommand(CurrentPage, image, description);
+        GetCurrentStack().Execute(command);
+        TouchAndNotifyContentChanged();
+    }
+
+    public void UpdateImageTransform(
+        Guid imageId,
+        double centerX,
+        double centerY,
+        double width,
+        double height,
+        double rotationDegrees,
+        string description = "Transform image")
+    {
+        ValidateImageTransform(centerX, centerY, width, height, rotationDegrees, null);
+
+        BoardImageItem? existing = null;
+        foreach (var image in CurrentPage.Images)
+        {
+            if (image.Id == imageId)
+            {
+                existing = image;
+                break;
+            }
+        }
+
+        if (existing is null)
+        {
+            return;
+        }
+
+        if (existing.CenterX == centerX &&
+            existing.CenterY == centerY &&
+            existing.Width == width &&
+            existing.Height == height &&
+            existing.RotationDegrees == rotationDegrees)
+        {
+            return;
+        }
+
+        var command = new UpdateImageTransformCommand(
+            CurrentPage,
+            imageId,
+            centerX,
+            centerY,
+            width,
+            height,
+            rotationDegrees,
+            description);
+        GetCurrentStack().Execute(command);
+        TouchAndNotifyContentChanged();
+    }
+
+    public void RemoveImage(Guid imageId, string description = "Remove image")
+    {
+        var exists = false;
+        foreach (var image in CurrentPage.Images)
+        {
+            if (image.Id == imageId)
+            {
+                exists = true;
+                break;
+            }
+        }
+
+        if (!exists)
+        {
+            return;
+        }
+
+        var command = new RemoveImageCommand(CurrentPage, imageId, description);
+        GetCurrentStack().Execute(command);
+        TouchAndNotifyContentChanged();
+    }
+
     public void ClearCurrentPage()
     {
-        if (CurrentPage.Strokes.Count == 0)
+        if (CurrentPage.Strokes.Count == 0 && CurrentPage.Images.Count == 0)
         {
             return;
         }
@@ -95,6 +199,40 @@ public sealed class BoardSessionService : IBoardSessionService
         var command = new ClearPageCommand(CurrentPage);
         GetCurrentStack().Execute(command);
         TouchAndNotifyContentChanged();
+    }
+
+    private static void ValidateImageTransform(
+        double centerX,
+        double centerY,
+        double width,
+        double height,
+        double rotationDegrees,
+        string? paramOverride)
+    {
+        if (!double.IsFinite(centerX))
+        {
+            throw new ArgumentOutOfRangeException(paramOverride ?? nameof(centerX), "CenterX must be a finite number.");
+        }
+
+        if (!double.IsFinite(centerY))
+        {
+            throw new ArgumentOutOfRangeException(paramOverride ?? nameof(centerY), "CenterY must be a finite number.");
+        }
+
+        if (!double.IsFinite(width) || width <= 0)
+        {
+            throw new ArgumentOutOfRangeException(paramOverride ?? nameof(width), "Width must be finite and greater than zero.");
+        }
+
+        if (!double.IsFinite(height) || height <= 0)
+        {
+            throw new ArgumentOutOfRangeException(paramOverride ?? nameof(height), "Height must be finite and greater than zero.");
+        }
+
+        if (!double.IsFinite(rotationDegrees))
+        {
+            throw new ArgumentOutOfRangeException(paramOverride ?? nameof(rotationDegrees), "RotationDegrees must be a finite number.");
+        }
     }
 
     public void SetCurrentPageBackground(BoardBackground background)

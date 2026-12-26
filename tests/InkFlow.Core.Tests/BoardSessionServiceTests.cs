@@ -83,8 +83,19 @@ public class BoardSessionServiceTests
 
         session.ClearCurrentPage();
         Assert.Empty(session.CurrentPage.Strokes);
+        Assert.Empty(session.CurrentPage.Images);
         Assert.True(session.Undo()); // undo clear
         Assert.Equal(3, session.CurrentPage.Strokes.Count);
+
+        var img = new BoardImageItem(Guid.NewGuid(), "image/png", [1, 2, 3, 4], 200, 150, 300, 200, 10);
+        session.AddImage(img);
+        Assert.Single(session.CurrentPage.Images);
+        session.ClearCurrentPage();
+        Assert.Empty(session.CurrentPage.Strokes);
+        Assert.Empty(session.CurrentPage.Images);
+        Assert.True(session.Undo());
+        Assert.Equal(3, session.CurrentPage.Strokes.Count);
+        Assert.Single(session.CurrentPage.Images);
 
         var replacement = CreateStroke(100);
         session.ReplaceCurrentPageStrokes([replacement]);

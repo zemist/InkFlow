@@ -29,6 +29,10 @@
             <controls:PaperPatternElement x:Name="PaperPatternLayer"
                                           IsHitTestVisible="False" />
 
+            <!-- Independent Board Images Layer (above paper pattern, below ink strokes) -->
+            <controls:BoardImageLayerControl x:Name="BoardImageLayer"
+                                               IsHitTestVisible="False" />
+
             <!-- Real-time Soft Halo Highlight Layer directly under selected strokes -->
             <InkCanvas x:Name="SelectionHighlightInkCanvas"
                        Background="Transparent"
@@ -197,15 +201,15 @@
                         <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.4" Color="Black" />
                     </Border.Effect>
                     <StackPanel Orientation="Horizontal">
-                        <Button Content="⇄ 水平翻" Click="OnSelectionFlipHClick" Height="34" Padding="10,0" Margin="2,0"
+                        <Button x:Name="SelectionFlipHButton" Content="⇄ 水平翻" Click="OnSelectionFlipHClick" Height="34" Padding="10,0" Margin="2,0"
                                 Background="#26FFFFFF" Foreground="White" BorderThickness="0" Cursor="Hand" />
-                        <Button Content="⇅ 垂直翻" Click="OnSelectionFlipVClick" Height="34" Padding="10,0" Margin="2,0"
+                        <Button x:Name="SelectionFlipVButton" Content="⇅ 垂直翻" Click="OnSelectionFlipVClick" Height="34" Padding="10,0" Margin="2,0"
                                 Background="#26FFFFFF" Foreground="White" BorderThickness="0" Cursor="Hand" />
-                        <Button Content="⧉ 复制" Click="OnSelectionDuplicateClick" Height="34" Padding="10,0" Margin="2,0"
+                        <Button x:Name="SelectionDuplicateButton" Content="⧉ 复制" Click="OnSelectionDuplicateClick" Height="34" Padding="10,0" Margin="2,0"
                                 Background="#26FFFFFF" Foreground="White" BorderThickness="0" Cursor="Hand" />
-                        <Button Content="⭐ 存为图案" Click="OnSelectionSaveStampClick" Height="34" Padding="10,0" Margin="2,0"
+                        <Button x:Name="SelectionSaveStampButton" Content="⭐ 存为图案" Click="OnSelectionSaveStampClick" Height="34" Padding="10,0" Margin="2,0"
                                 Background="#38FACC15" Foreground="#FEF08A" BorderThickness="0" Cursor="Hand" />
-                        <Button Content="🗑 删除" Click="OnSelectionDeleteClick" Height="34" Padding="10,0" Margin="2,0"
+                        <Button x:Name="SelectionDeleteButton" Content="🗑 删除" Click="OnSelectionDeleteClick" Height="34" Padding="10,0" Margin="2,0"
                                 Background="#38EF4444" Foreground="#FECACA" BorderThickness="0" Cursor="Hand" />
                     </StackPanel>
                 </Border>

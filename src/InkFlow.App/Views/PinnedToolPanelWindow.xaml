@@ -352,7 +352,8 @@
                         </TextBlock.Style>
                     </TextBlock>
 
-                    <ScrollViewer MaxHeight="164" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer MaxHeight="164" VerticalScrollBarVisibility="Auto"
+                                  controls:TouchScrollBehavior.EnableTouchDrag="True">
                         <ItemsControl ItemsSource="{Binding Items}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>

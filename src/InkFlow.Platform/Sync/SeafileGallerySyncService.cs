@@ -110,8 +110,7 @@ public sealed class SeafileGallerySyncService : IGallerySyncService
 
             try
             {
-                var shouldRunConnectSync = ShouldMarkConnectSyncHandled(generation);
-                if (shouldRunConnectSync)
+                if (IsConnectSyncPending(generation))
                 {
                     await SyncLocalStampsOnConnectCoreAsync(
                         generation,
@@ -178,8 +177,6 @@ public sealed class SeafileGallerySyncService : IGallerySyncService
                 PublishSnapshotIfGenerationMatches(generation, localSnapshot);
                 return;
             }
-
-            MarkConnectSyncHandled(generation);
 
             using var linkedCts = TryCreateLinkedCts(cancellationToken, sessionToken);
             if (linkedCts is null)
@@ -873,7 +870,7 @@ public sealed class SeafileGallerySyncService : IGallerySyncService
                 return;
             }
 
-            if (!ShouldMarkConnectSyncHandled(currentGeneration))
+            if (!IsConnectSyncPending(currentGeneration))
             {
                 return;
             }
@@ -977,6 +974,19 @@ public sealed class SeafileGallerySyncService : IGallerySyncService
                 linkedCt,
                 isRetry: false,
                 refreshSnapshot: false).ConfigureAwait(false);
+        }
+
+        // _syncLock serializes all entry points. Leave the scan pending if the initial
+        // listing failed or the scan was cancelled. Individual failures stay queued.
+        linkedCt.ThrowIfCancellationRequested();
+        lock (_stateGate)
+        {
+            if (_disposed || generation != _sessionGeneration)
+            {
+                return;
+            }
+
+            _connectSyncHandledGeneration = generation;
         }
 
         await RefreshCoreAsync(generation, client, profile, linkedCt).ConfigureAwait(false);
@@ -1669,25 +1679,11 @@ public sealed class SeafileGallerySyncService : IGallerySyncService
         }
     }
 
-    private bool ShouldMarkConnectSyncHandled(long generation)
+    private bool IsConnectSyncPending(long generation)
     {
         lock (_stateGate)
         {
-            if (_connectSyncHandledGeneration == generation)
-            {
-                return false;
-            }
-
-            _connectSyncHandledGeneration = generation;
-            return true;
-        }
-    }
-
-    private void MarkConnectSyncHandled(long generation)
-    {
-        lock (_stateGate)
-        {
-            _connectSyncHandledGeneration = generation;
+            return !_disposed && generation == _sessionGeneration && _connectSyncHandledGeneration != generation;
         }
     }
 

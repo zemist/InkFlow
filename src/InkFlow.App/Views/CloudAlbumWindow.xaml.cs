@@ -156,8 +156,15 @@ public partial class CloudAlbumWindow : Window
 
             var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
                 desiredLeft, desiredTop, w, h, display.Info, marginDip: 8.0);
-            Left = clampedLeft;
-            Top = clampedTop;
+            if (_hwnd == 0)
+            {
+                Left = clampedLeft;
+                Top = clampedTop;
+            }
+            else
+            {
+                _overlayWindowService.MoveFloatingWindow(_hwnd, clampedLeft, clampedTop, display.Info);
+            }
         }
         else
         {
@@ -232,7 +239,7 @@ public partial class CloudAlbumWindow : Window
 
     private void ClampToDisplay(DisplayInfo display)
     {
-        if (ActualWidth <= 1 || ActualHeight <= 1)
+        if (_hwnd == 0 || ActualWidth <= 1 || ActualHeight <= 1)
         {
             return;
         }
@@ -244,8 +251,7 @@ public partial class CloudAlbumWindow : Window
             ActualHeight,
             display,
             marginDip: 8.0);
-        Left = clampedLeft;
-        Top = clampedTop;
+        _overlayWindowService.MoveFloatingWindow(_hwnd, clampedLeft, clampedTop, display);
     }
 
     private void OnHeaderMouseDown(object sender, MouseButtonEventArgs e)
@@ -266,10 +272,7 @@ public partial class CloudAlbumWindow : Window
 
         if (_mainViewModel.SelectedDisplay is { } display)
         {
-            var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
-                Left, Top, ActualWidth, ActualHeight, display.Info, marginDip: 8.0);
-            Left = clampedLeft;
-            Top = clampedTop;
+            ClampToDisplay(display.Info);
         }
     }
 

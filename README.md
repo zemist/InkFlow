@@ -1,31 +1,83 @@
-# InkFlow
+<p align="center">
+  <img src="src/InkFlow.App/Assets/InkFlow.png" alt="InkFlow Logo" width="96" height="96" />
+</p>
 
-一款面向 Windows 10 教室电子白板与 Windows 11 笔记本扩展副屏场景的现代电子白板与桌面批注软件。
+<h1 align="center">InkFlow</h1>
 
-## 目录分工（人话版）
+<p align="center">
+  面向 Windows 10 教室电子白板与 Windows 11 笔记本扩展副屏的现代电子白板与桌面批注软件（.NET 10 WPF）
+</p>
 
-- `src/InkFlow.Core/`：**大脑室** — 只管笔迹数据、多页管理、撤销重做、直线/虚线/箭头/矩形/椭圆计算、JSON 存档，完全不碰界面。
-- `src/InkFlow.Platform/`：**Windows 翻译室** — 专门跟 Windows 打交道（识别主屏和副屏、把窗口精准铺满第二块白板屏、开关鼠标穿透、防止工具栏跑出屏幕、识别红外大屏手掌擦）。
-- `src/InkFlow.App/`：**界面外壳** — 双窗口协作设计（全屏画布窗 + 始终可点的浮动工具栏），支持透明批注、多页白板、切副屏、图形拖拽预览、保存/打开和导出 PNG。
-- `tests/`：**自动质检室** — 138 项自动化测试，每次改完代码自动验收。
+---
+
+## 核心特性
+
+- **双窗体低打扰设计**：默认启动进入桌面穿透模式；悬浮工具栏始终置顶可点，画笔/橡皮/激光/图形子面板支持拖动与原地开关固定，首次弹出零闪屏。
+- **物理课堂顺手交互**：
+  - 流畅低延迟画笔、荧光笔、点擦/范围擦与丝滑 Bezier 激光笔；
+  - 自由套索选区（实时高亮）与顶置可拖拽旋转磁吸手柄（`0°/30°/45°/60°/90°/...`，按 `Alt` 取消磁吸）；
+  - 常用几何与物理教学图形库，支持 `Shift` 方向对齐、图标网格选择与「我的图案」收藏复用；
+  - 针对教室触控大屏与白板笔优化的触摸滚动（菜单与列表均支持手指/触控笔直接竖向滑动）。
+- **WPS 课件放映联动**：自动识别 WPS 放映并在右侧中间提供竖排悬浮翻页条（可拖动记忆位置），按页隔离批注笔迹，不抢占课件焦点。
+- **画布图片层与 Seafile 云同步**：
+  - 独立画布图片层（位于纸张之上、笔迹之下），支持拖拽、缩放、旋转与撤销重做；
+  - 统一云相册（支持 Seafile HTTPS 与本机文件夹浏览、分页与一键插入新白板页）；
+  - 个人图案库 Seafile 读写自动同步（专属 `/InkFlow/Gallery/v1/` 隔离目录、Windows DPAPI 本地加密凭据、原子待同步队列与逐字节冲突保护）。
+
+---
+
+## 三层目录分工
+
+- `src/InkFlow.Core/`：**领域核心（纯 `net10.0`，零 WPF 依赖）** — 笔迹与图片数据模型、多页管理、撤销重做、图形生成、套索变换、JSON 编解码与 Seafile 协议客户端。
+- `src/InkFlow.Platform/`：**Windows 平台层（`net10.0-windows`，无 XAML）** — 多屏 DPI 坐标与窗口置顶/穿透、红外触控分类、WPS 放映监听、DPAPI 凭据存储与图案同步引擎。
+- `src/InkFlow.App/`：**WPF 表现层** — 全屏画布、悬浮工具栏、可固定子面板、云相册窗口、竖排翻页条与触摸交互控件。
+- `tests/`：覆盖 Core / Platform / App 三层的 450+ 条自动化测试（全部使用本地模拟服务器与临时目录）。
+
+---
 
 ## 常用操作提示
 
-- **鼠标穿透**：点工具栏最左侧“穿透”按钮（或按 `Esc`），即可直接点击背后的桌面或 PPT，浮动栏仍随时可点。
-- **直线 / 横线对齐**：选中“图形”里的直线、虚线或箭头，拖动时按住 `Shift` 可精准水平 / 垂直 / 45° 对齐。
-- **切到教室第二块白板屏**：点工具栏右侧“屏幕”按钮，直接选择副屏，画布和浮动栏会自动一起切过去。
-- **快捷键**：`Ctrl + Z` 撤销、`Ctrl + Y` 重做、`Esc` 切换鼠标穿透。
+- 点工具栏的**「穿透」**或按 `Esc`，即可直接操作桌面或课件，浮动栏仍随时可点。
+- 画直线、虚线或箭头时按住 **`Shift`**，可沿水平、垂直或 45° 方向对齐。
+- 在**「更多 → 投射屏幕」**中选择副屏，画布和浮动栏会一起切过去；刚接上投影可点「重新检测显示器」。
+- 用「选择」自由圈住笔迹，点**「存为图案」**并命名；在「图形 → 我的图案」右键或长按即可插入、重命名、删除或重试同步。
+- 按 **`Ctrl + Z`** 撤销，按 **`Ctrl + Y`** 重做。
 
-## 本地运行与打包命令
+---
+
+## Seafile 跨设备同步说明
+
+未连接时，收藏的图案保存在本机。首次在「更多 → Seafile 连接设置」连接 HTTPS 资料库（具备读写权限的 API 令牌）后，InkFlow 会自动把本机已有图案安全上传到 `/InkFlow/Gallery/v1/`：
+
+1. 在公用/教室电脑上建议保持「记住连接」未勾选。
+2. 在另一台电脑连接同一资料库，打开「图形 → 我的图案」即可自动刷新同步；重命名和删除云端图案会同步到其他设备，已贴在画布上的笔迹不受影响。
+3. 断网或同步失败时图案会保留在本地待同步队列并显示「待同步」角标，网络恢复后自动核对或右键「重试同步」；遇到内容冲突时绝不静默覆盖。
+4. 「更多 → 云相册」也支持切换本机文件夹浏览照片；切换到本机文件夹会自动断开 Seafile 连接，图案库随之切回本机。
+
+---
+
+## 本地构建、测试与打包
 
 ```powershell
-# 启动软件
+# 编译 Release 版本
+dotnet build InkFlow.sln -c Release
+
+# 运行全套自动化测试
+dotnet test InkFlow.sln -c Release --no-build
+
+# 启动开发运行
 dotnet run --project src/InkFlow.App/InkFlow.App.csproj
 
-# 编译并跑全部自动质检
-dotnet build InkFlow.sln
-dotnet test InkFlow.sln
-
 # 打包 Win10/11 免安装单文件绿色版（拷进 U 盘到教室电脑双击即用）
-dotnet publish src/InkFlow.App/InkFlow.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish/InkFlow-win-x64
+dotnet publish src/InkFlow.App/InkFlow.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o publish/InkFlow-win-x64
 ```
+
+### GitHub Actions 云端自动构建与发布
+- 每次推送到 `main`：云端自动编译、跑完所有单元测试，并在 Actions 产物中生成绿色单文件包 `InkFlow-win-x64-portable`；
+- 推送版本标签（例如 `git tag v1.0.0 && git push origin v1.0.0`）：云端额外自动创建对应的 **GitHub Release** 并附上绿色单文件下载包。
+
+---
+
+## 致谢
+
+交互灵感参考了开源项目 [Ink-Canvas-Ultra](https://github.com/muqiu-pika/Ink-Canvas-Ultra)，整体架构与代码基于 .NET 10 WPF 完全重写。

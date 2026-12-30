@@ -112,6 +112,7 @@ public partial class CanvasOverlayWindow : Window
         DataContext = _viewModel;
 
         _viewModel.ActiveCanvasRefreshRequested += OnActiveCanvasRefreshRequested;
+        _viewModel.PresentationPageChanging += OnPresentationPageChanging;
         _viewModel.TargetDisplayChanged += OnTargetDisplayChanged;
         _viewModel.ExportPngRequested += OnExportPngRequested;
         _viewModel.PlaceStampRequested += OnPlaceStampRequested;
@@ -119,6 +120,8 @@ public partial class CanvasOverlayWindow : Window
         _viewModel.BoardImageSelectedRequested += OnBoardImageSelectedRequested;
         _viewModel.ViewportInfoProvider = GetCurrentViewportInfo;
 
+        MainInkCanvas.PreviewMouseRightButtonDown += OnCanvasPreviewMouseRightButtonDown;
+        MainInkCanvas.PreviewMouseWheel += OnCanvasPreviewMouseWheel;
         SourceInitialized += OnSourceInitialized;
         KeyDown += OnWindowKeyDown;
         Deactivated += (_, _) => LaserOverlay.EndActiveTrail();
@@ -415,6 +418,11 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnCanvasPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (TryStepPresentation(e))
+        {
+            return;
+        }
+
         if (_isPalmEraseOverride)
         {
             return;
@@ -561,6 +569,12 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnCanvasPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (IsPresentationMouse(e))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (LaserOverlay.HasActiveTrail)
         {
             LaserOverlay.EndActiveTrail();
@@ -1719,6 +1733,7 @@ public partial class CanvasOverlayWindow : Window
         LaserOverlay.ClearAll();
         _hwndSource?.RemoveHook(WndProc);
         _viewModel.ActiveCanvasRefreshRequested -= OnActiveCanvasRefreshRequested;
+        _viewModel.PresentationPageChanging -= OnPresentationPageChanging;
         _viewModel.TargetDisplayChanged -= OnTargetDisplayChanged;
         _viewModel.ExportPngRequested -= OnExportPngRequested;
         _viewModel.PlaceStampRequested -= OnPlaceStampRequested;

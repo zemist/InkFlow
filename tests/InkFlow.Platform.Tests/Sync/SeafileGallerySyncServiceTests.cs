@@ -201,6 +201,58 @@ public sealed class SeafileGallerySyncServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RefreshAsync_AfterInitialListingFailure_ResumesConnectSyncOnceWithoutReconnecting()
+    {
+        var server = new MockSeafileServer(HttpsServerUri, galleryDirExists: true);
+        using var harness = CreateHarness(server);
+        var local = harness.LocalRepo.CreateFromStrokes("离线收藏", CreateSampleStrokes());
+        await ConnectWithFailedListingAsync(harness, server);
+        Assert.Empty(server.UploadedRecords);
+
+        var recovered = await harness.SyncService.RefreshAsync();
+        Assert.False(recovered.HasError);
+        var item = Assert.Single(recovered.Items);
+        Assert.Equal(local.Id, item.StampId);
+        Assert.Equal(StampSyncState.Synced, item.SyncState);
+        Assert.True(server.RemoteFileExists(StampFilenameCodec.FormatRemoteFileName(local.Id, local.Name)));
+
+        var calls = server.ListGalleryCalls;
+        await harness.SyncService.RefreshAsync();
+        Assert.Equal(calls + 1, server.ListGalleryCalls);
+        Assert.Single(server.UploadedRecords);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_WhenConnectSyncCancelledBeforeUpload_ResumesFromQueueOnNextRefresh()
+    {
+        var server = new MockSeafileServer(HttpsServerUri, galleryDirExists: true);
+        using var harness = CreateHarness(server);
+        var local = harness.LocalRepo.CreateFromStrokes("电流表", CreateSampleStrokes());
+        await ConnectWithFailedListingAsync(harness, server);
+
+        using var cancellation = new CancellationTokenSource();
+        server.OnApiRequest = path =>
+        {
+            if (path.EndsWith("/upload-link/", StringComparison.Ordinal))
+            {
+                server.OnApiRequest = null;
+                cancellation.Cancel();
+            }
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => harness.SyncService.RefreshAsync(cancellation.Token));
+        var queue = harness.PendingQueue(HttpsServerUri);
+        var pending = Assert.Single(queue.ListAll());
+        Assert.Equal(local.Id, pending.StampId);
+        Assert.Empty(server.UploadedRecords);
+
+        var recovered = await harness.SyncService.RefreshAsync();
+        Assert.Equal(StampSyncState.Synced, Assert.Single(recovered.Items).SyncState);
+        Assert.Equal(pending.JsonBytes, Assert.Single(server.UploadedRecords).Bytes);
+        Assert.Empty(queue.ListAll());
+    }
+
+    [Fact]
     public async Task ConnectSync_UploadsUnsyncedLocalStamps_SurfacesInvalidTitles_AndDoesNotResurrectRemoteDeleted()
     {
         var server = new MockSeafileServer(HttpsServerUri, galleryDirExists: true);
@@ -792,6 +844,32 @@ public sealed class SeafileGallerySyncServiceTests : IDisposable
             uri => new FileSyncedStampIndex(uri, _syncedIndexRoot));
 
         return new SyncHarness(store, localRepo, session, syncService, _pendingRoot, _syncedIndexRoot);
+    }
+
+    private static async Task ConnectWithFailedListingAsync(SyncHarness harness, MockSeafileServer server)
+    {
+        // Wait for the background attempt itself. Calling RefreshAsync here would start a retry.
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnStateChanged(object? sender, GallerySyncSnapshot snapshot)
+        {
+            if (snapshot.HasError)
+            {
+                failed.TrySetResult();
+            }
+        }
+
+        server.ListOverrideStatus = HttpStatusCode.ServiceUnavailable;
+        harness.SyncService.StateChanged += OnStateChanged;
+        try
+        {
+            harness.Session.ActivateSeafileSession(SeafileConnectionProfile.Create(HttpsServerUri.AbsoluteUri, SecretToken));
+            await failed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            harness.SyncService.StateChanged -= OnStateChanged;
+            server.ListOverrideStatus = null;
+        }
     }
 
     private static async Task WaitForConnectSyncIdleAsync(SeafileGallerySyncService syncService)

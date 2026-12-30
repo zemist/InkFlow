@@ -132,7 +132,7 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<PageSummaryItem> PageSummaries { get; }
 
     public IBoardSessionService ActiveSession =>
-        CanvasMode == CanvasMode.Whiteboard ? _whiteboardSession : _annotationSession;
+        IsWhiteboardMode ? _whiteboardSession : _slideBoard ?? _annotationSession;
 
     public IShapeGeneratorRegistry ShapeRegistry => _shapeRegistry;
     public ICustomStampRepository StampRepository => _stampRepository;
@@ -140,6 +140,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsWhiteboardMode))]
     [NotifyPropertyChangedFor(nameof(IsDesktopAnnotationMode))]
+    [NotifyPropertyChangedFor(nameof(IsPresentationCanvas))]
     [NotifyPropertyChangedFor(nameof(IsClickThroughActive))]
     [NotifyPropertyChangedFor(nameof(ActiveBackground))]
     [NotifyPropertyChangedFor(nameof(ActivePaperPattern))]
@@ -897,7 +898,7 @@ public sealed partial class MainViewModel : ObservableObject
                 LaserColorHex = LaserColor.ToHex(),
                 LaserHoldSeconds = LaserHoldSeconds,
                 LaserThickness = LaserThickness,
-                LastDisplayId = SelectedDisplay?.Info.Id
+                LastDisplayId = _beforeShow?.DisplayId ?? SelectedDisplay?.Info.Id
             });
         }
         catch

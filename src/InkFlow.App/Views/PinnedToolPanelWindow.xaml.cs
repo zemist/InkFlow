@@ -130,8 +130,15 @@ public partial class PinnedToolPanelWindow : Window
         {
             var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
                 desiredLeft, desiredTop, w, h, display.Info, marginDip: 8.0);
-            Left = clampedLeft;
-            Top = clampedTop;
+            if (_hwnd == 0)
+            {
+                Left = clampedLeft;
+                Top = clampedTop;
+            }
+            else
+            {
+                _overlayWindowService.MoveFloatingWindow(_hwnd, clampedLeft, clampedTop, display.Info);
+            }
         }
         else
         {
@@ -198,10 +205,9 @@ public partial class PinnedToolPanelWindow : Window
         {
             var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
                 Left, Top, ActualWidth > 1 ? ActualWidth : 280, ActualHeight > 1 ? ActualHeight : 220, display, marginDip: 8.0);
-            Left = clampedLeft;
-            Top = clampedTop;
             if (_hwnd != nint.Zero)
             {
+                _overlayWindowService.MoveFloatingWindow(_hwnd, clampedLeft, clampedTop, display);
                 _overlayWindowService.SetTopMost(_hwnd, topMost: true);
             }
         }
@@ -242,8 +248,7 @@ public partial class PinnedToolPanelWindow : Window
         {
             var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
                 Left, Top, ActualWidth, ActualHeight, display.Info, marginDip: 8.0);
-            Left = clampedLeft;
-            Top = clampedTop;
+            _overlayWindowService.MoveFloatingWindow(_hwnd, clampedLeft, clampedTop, display.Info);
         }
     }
 

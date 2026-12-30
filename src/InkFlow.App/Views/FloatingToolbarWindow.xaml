@@ -285,13 +285,13 @@
 
                 <!-- Mode Toggle: Enter Whiteboard / Exit Whiteboard -->
                 <Button x:Name="ModeToggleButton" Style="{StaticResource ToolbarButtonStyle}" MinWidth="54"
-                        Command="{Binding ToggleCanvasModeCommand}" ToolTip="进入白板 / 退出白板回到桌面">
+                        Command="{Binding ToggleCanvasModeCommand}" ToolTip="切换白板与当前课件或桌面">
                     <StackPanel>
                         <Path Width="17" Height="17" Stretch="Uniform" Fill="White" HorizontalAlignment="Center"
                               Data="M3,4 H21 V16 H3 V4 Z M5,6 V14 H19 V6 H5 Z M8,18 H16 V20 H8 V18 Z" />
                         <TextBlock Text="白板" Style="{StaticResource ToolbarLabelStyle}"
                                    Visibility="{Binding IsDesktopAnnotationMode, Converter={StaticResource BoolToVis}}" />
-                        <TextBlock Text="退出白板" Style="{StaticResource ToolbarLabelStyle}" FontWeight="SemiBold" Foreground="White"
+                        <TextBlock Text="{Binding LeaveBoardLabel}" Style="{StaticResource ToolbarLabelStyle}" FontWeight="SemiBold" Foreground="White"
                                    Visibility="{Binding IsWhiteboardMode, Converter={StaticResource BoolToVis}}" />
                     </StackPanel>
                 </Button>
@@ -408,7 +408,9 @@
             <Border Style="{StaticResource PopupCardStyle}" Width="248">
                 <StackPanel>
                     <TextBlock Text="白板页面管理（点击跳页 / 右侧删页）" Foreground="#94A3B8" FontSize="11" Margin="4,0,0,6" />
-                    <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto"
+                                  controls:TouchScrollBehavior.EnableTouchDrag="True"
+                                  Stylus.IsPressAndHoldEnabled="False" Stylus.IsFlicksEnabled="False">
                         <ItemsControl ItemsSource="{Binding PageSummaries}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -443,8 +445,16 @@
         <Popup x:Name="MorePopup" PlacementTarget="{Binding ElementName=MoreButton}"
                Placement="Top" VerticalOffset="-8" StaysOpen="False" AllowsTransparency="True">
             <Border Style="{StaticResource PopupCardStyle}" Width="274">
-                <ScrollViewer MaxHeight="520" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer x:Name="MoreMenuScrollViewer" MaxHeight="520" VerticalScrollBarVisibility="Auto"
+                              controls:TouchScrollBehavior.EnableTouchDrag="True"
+                              Stylus.IsPressAndHoldEnabled="False" Stylus.IsFlicksEnabled="False">
                     <StackPanel>
+                        <StackPanel Visibility="{Binding IsPresentationCanvas, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="WPS 放映 · 批注仅本次有效" Foreground="#93C5FD" FontSize="12" Margin="4,0,0,4" />
+                            <Button Style="{StaticResource PopupItemButtonStyle}" Content="结束 WPS 放映"
+                                    Command="{Binding EndPresentationCommand}" Click="OnPopupActionCompleted" />
+                            <Border Height="1" Background="#28FFFFFF" Margin="0,8" />
+                        </StackPanel>
                         <!-- Section 0: Cloud Album & Seafile Connection -->
                         <TextBlock Text="云相册与同步" Foreground="#94A3B8" FontSize="11" Margin="4,0,0,4" />
                         <Button Style="{StaticResource PopupItemButtonStyle}"

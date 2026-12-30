@@ -177,6 +177,7 @@
 
                     <ScrollViewer Grid.Column="1"
                                   Margin="8,0"
+                                  PanningMode="HorizontalOnly"
                                   HorizontalScrollBarVisibility="Auto"
                                   VerticalScrollBarVisibility="Disabled"
                                   VerticalAlignment="Center">

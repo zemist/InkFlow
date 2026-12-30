@@ -115,6 +115,11 @@ public partial class FloatingToolbarWindow : Window
     {
         void Place()
         {
+            if (!IsLoaded || _hwnd == 0 || _viewModel.SelectedDisplay?.Info != display)
+            {
+                return;
+            }
+
             double scale = display.SafeScaleFactor;
             RectPx work = (display.WorkAreaPx.Width > 0 && display.WorkAreaPx.Height > 0)
                 ? display.WorkAreaPx
@@ -134,13 +139,8 @@ public partial class FloatingToolbarWindow : Window
             var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
                 desiredLeft, desiredTop, widthDip, heightDip, display, marginDip: 8.0);
 
-            Left = clampedLeft;
-            Top = clampedTop;
-
-            if (_hwnd != nint.Zero)
-            {
-                _overlayWindowService.SetTopMost(_hwnd, topMost: true);
-            }
+            _overlayWindowService.MoveFloatingWindow(_hwnd, clampedLeft, clampedTop, display);
+            _overlayWindowService.SetTopMost(_hwnd, topMost: true);
         }
 
         Place();
@@ -173,7 +173,7 @@ public partial class FloatingToolbarWindow : Window
 
     private void ClampToCurrentDisplay()
     {
-        if (_viewModel.SelectedDisplay is not { } display || ActualWidth <= 1 || ActualHeight <= 1)
+        if (_hwnd == 0 || _viewModel.SelectedDisplay is not { } display || ActualWidth <= 1 || ActualHeight <= 1)
         {
             return;
         }
@@ -181,8 +181,7 @@ public partial class FloatingToolbarWindow : Window
         var (clampedLeft, clampedTop) = _overlayWindowService.ClampFloatingBounds(
             Left, Top, ActualWidth, ActualHeight, display.Info, marginDip: 8.0);
 
-        Left = clampedLeft;
-        Top = clampedTop;
+        _overlayWindowService.MoveFloatingWindow(_hwnd, clampedLeft, clampedTop, display.Info);
     }
 
     private void RequestToolPanel(PinnedPanelKind kind, FrameworkElement anchorButton)

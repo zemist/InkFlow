@@ -29,6 +29,20 @@ public sealed class Win32OverlayWindowService : IOverlayWindowService
         _ = SetWindowPos(hwnd, nint.Zero, bounds.Left, bounds.Top, bounds.Width, bounds.Height, flags);
     }
 
+    public void MoveFloatingWindow(nint hwnd, double leftDip, double topDip, DisplayInfo display)
+    {
+        ValidateWindowHandle(hwnd);
+        ArgumentNullException.ThrowIfNull(display);
+
+        // Window.Left/Top would translate target coordinates using the previous monitor's DPI.
+        // Keep WPF in charge of sizing and repeat the move after WM_DPICHANGED.
+        var target = DisplayCoordinateMath.DipBoundsToPhysicalPixels(
+            leftDip, topDip, 0, 0, display.SafeScaleFactor);
+        const uint flags = SwpNoSize | SwpNoZOrder | SwpNoActivate;
+        _ = SetWindowPos(hwnd, 0, target.Left, target.Top, 0, 0, flags);
+        _ = SetWindowPos(hwnd, 0, target.Left, target.Top, 0, 0, flags);
+    }
+
     public void SetClickThrough(nint hwnd, bool enabled)
     {
         ValidateWindowHandle(hwnd);

@@ -1,4 +1,6 @@
 ﻿using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using InkFlow.App.Services;
 using InkFlow.App.ViewModels;
 using InkFlow.App.Views;
@@ -26,6 +28,8 @@ public partial class App : Application
     private CanvasOverlayWindow? _canvasWindow;
     private FloatingToolbarWindow? _toolbarWindow;
     private CloudAlbumWindow? _cloudAlbumWindow;
+    private PresentationController? _presentation;
+    private ImageSource? _appIcon;
     private bool _isShuttingDown;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -56,8 +60,12 @@ public partial class App : Application
         // Instantiate gallery sync service & ViewModel at startup so session changes propagate immediately.
         _ = _serviceProvider.GetRequiredService<StampGalleryViewModel>();
 
+        _appIcon = TryLoadAppIcon();
+
         _canvasWindow = _serviceProvider.GetRequiredService<CanvasOverlayWindow>();
         _toolbarWindow = _serviceProvider.GetRequiredService<FloatingToolbarWindow>();
+        ApplyAppIcon(_canvasWindow);
+        ApplyAppIcon(_toolbarWindow);
         _toolbarWindow.ToolPanelToggleRequested += OnToolPanelToggleRequested;
 
         _canvasWindow.Closed += (_, _) => RequestShutdown();
@@ -69,6 +77,8 @@ public partial class App : Application
         _toolbarWindow.Owner = _canvasWindow;
         _toolbarWindow.Show();
         _toolbarWindow.Activate();
+        _presentation = new PresentationController(_mainViewModel, _canvasWindow, _toolbarWindow,
+            _serviceProvider.GetRequiredService<IOverlayWindowService>());
     }
 
     private void OnToolPanelToggleRequested(object? sender, ToolPanelAnchorRequest request)
@@ -97,6 +107,7 @@ public partial class App : Application
             {
                 Owner = _canvasWindow
             };
+            ApplyAppIcon(panel);
             _toolPanels[request.Kind] = panel;
         }
 
@@ -125,9 +136,35 @@ public partial class App : Application
         {
             _cloudAlbumWindow = _serviceProvider.GetRequiredService<CloudAlbumWindow>();
             _cloudAlbumWindow.Owner = _canvasWindow;
+            ApplyAppIcon(_cloudAlbumWindow);
         }
 
         _cloudAlbumWindow.ShowOrToggleAlbum(openSettings);
+    }
+
+    private void ApplyAppIcon(Window window)
+    {
+        if (_appIcon is not null)
+        {
+            window.Icon = _appIcon;
+        }
+    }
+
+    private static ImageSource? TryLoadAppIcon()
+    {
+        try
+        {
+            var icon = BitmapFrame.Create(
+                new Uri("pack://application:,,,/InkFlow;component/Assets/InkFlow.ico", UriKind.Absolute),
+                BitmapCreateOptions.None,
+                BitmapCacheOption.OnLoad);
+            icon.Freeze();
+            return icon;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void RequestShutdown()
@@ -138,11 +175,14 @@ public partial class App : Application
         }
 
         _isShuttingDown = true;
+        _presentation?.Dispose();
+        _presentation = null;
         Shutdown();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _presentation?.Dispose();
         foreach (var panel in _toolPanels.Values.ToList())
         {
             if (panel.IsLoaded)

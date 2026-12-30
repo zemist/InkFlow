@@ -213,6 +213,36 @@ public class BoardImageTests
     }
 
     [Fact]
+    public void Session_ClearCurrentPageStrokes_PreservesImagesAndSupportsUndoRedo()
+    {
+        var session = new BoardSessionService();
+        var stroke = CreateStroke(15);
+        var img1 = CreateImage(centerX: 111);
+
+        session.AddImage(img1);
+        session.AddStroke(stroke);
+
+        session.ClearCurrentPageStrokes();
+        Assert.Empty(session.CurrentPage.Strokes);
+        var preserved = Assert.Single(session.CurrentPage.Images);
+        Assert.Equal(img1.Id, preserved.Id);
+
+        Assert.True(session.Undo());
+        Assert.Single(session.CurrentPage.Strokes);
+        Assert.Single(session.CurrentPage.Images);
+
+        Assert.True(session.Redo());
+        Assert.Empty(session.CurrentPage.Strokes);
+        Assert.Single(session.CurrentPage.Images);
+
+        // Calling again when only images remain must be a no-op and not push an empty undo entry.
+        session.ClearCurrentPageStrokes();
+        Assert.Single(session.CurrentPage.Images);
+        Assert.True(session.Undo());
+        Assert.Single(session.CurrentPage.Strokes);
+    }
+
+    [Fact]
     public void Commands_AddRemoveUpdateImage_WorkDirectlyAndPreservePreExistingDuplicate()
     {
         var duplicateId = Guid.NewGuid();

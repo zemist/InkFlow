@@ -115,6 +115,49 @@
             <Setter Property="Background" Value="#2FFFFFFF" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
+
+        <Style x:Key="MenuToggleSwitchStyle" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Track"
+                                Width="42" Height="24"
+                                CornerRadius="12"
+                                Background="#334155"
+                                BorderBrush="#475569"
+                                BorderThickness="1">
+                            <Ellipse x:Name="Knob"
+                                     Width="18" Height="18"
+                                     Fill="#F8FAFC"
+                                     HorizontalAlignment="Left"
+                                     VerticalAlignment="Center"
+                                     Margin="2,0,0,0" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="#2563EB" />
+                                <Setter TargetName="Track" Property="BorderBrush" Value="#60A5FA" />
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                                <Setter TargetName="Knob" Property="Margin" Value="0,0,2,0" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Track" Property="Opacity" Value="0.92" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SubmenuBackButtonStyle" TargetType="Button" BasedOn="{StaticResource PopupItemButtonStyle}">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="6,4" />
+            <Setter Property="Background" Value="#14FFFFFF" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
     </Window.Resources>
 
     <Grid Margin="12">
@@ -254,7 +297,7 @@
 
                 <!-- Clear Page (Top-level 1-click, Undoable) -->
                 <Button x:Name="ClearButton" Style="{StaticResource ToolbarButtonStyle}"
-                        Command="{Binding ClearPageCommand}" ToolTip="清空当前页（误点可按撤销找回）">
+                        Command="{Binding ClearPageCommand}" ToolTip="清空当前页笔迹（保留图片，误点可按撤销找回；删图片请用「选择」点选删除）">
                     <StackPanel>
                         <Path Width="17" Height="17" Stretch="Uniform" Fill="#FCA5A5" HorizontalAlignment="Center"
                               Data="M6,19 C6,20.1 6.9,21 8,21 H16 C17.1,21 18,20.1 18,19 V7 H6 V19 Z M19,4 H15.5 L14.5,3 H9.5 L8.5,4 H5 V6 H19 V4 Z" />
@@ -300,6 +343,7 @@
                 <StackPanel Orientation="Horizontal"
                             Visibility="{Binding IsWhiteboardMode, Converter={StaticResource BoolToVis}}">
                     <Button x:Name="PanButton" Style="{StaticResource ToolbarButtonStyle}" MinWidth="42"
+                            Visibility="{Binding ShowPanToolbarButton, Converter={StaticResource BoolToVis}}"
                             Command="{Binding TogglePanToolCommand}" ToolTip="单指平移开关：按下后单指拖动白板，再按回画笔">
                         <StackPanel>
                             <TextBlock Text="✋" FontSize="14" HorizontalAlignment="Center" Margin="0,-1,0,0" />
@@ -441,148 +485,281 @@
             </Border>
         </Popup>
 
-        <!-- Popup: Unified More Menu (Cloud Album + Highlighter + Display Switcher + Files) -->
+        <!-- Popup: Unified More Menu (Clean 2-Level Touch-Friendly Menu) -->
         <Popup x:Name="MorePopup" PlacementTarget="{Binding ElementName=MoreButton}"
-               Placement="Top" VerticalOffset="-8" StaysOpen="False" AllowsTransparency="True">
-            <Border Style="{StaticResource PopupCardStyle}" Width="274">
-                <ScrollViewer x:Name="MoreMenuScrollViewer" MaxHeight="520" VerticalScrollBarVisibility="Auto"
+               Placement="Top" VerticalOffset="-8" StaysOpen="False" AllowsTransparency="True"
+               Closed="OnMorePopupClosed">
+            <Border Style="{StaticResource PopupCardStyle}" Width="278">
+                <ScrollViewer x:Name="MoreMenuScrollViewer" MaxHeight="480" VerticalScrollBarVisibility="Auto"
                               controls:TouchScrollBehavior.EnableTouchDrag="True"
                               Stylus.IsPressAndHoldEnabled="False" Stylus.IsFlicksEnabled="False">
-                    <StackPanel>
-                        <StackPanel Visibility="{Binding IsPresentationCanvas, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="WPS 放映 · 批注仅本次有效" Foreground="#93C5FD" FontSize="12" Margin="4,0,0,4" />
-                            <Button Style="{StaticResource PopupItemButtonStyle}" Content="结束 WPS 放映"
-                                    Command="{Binding EndPresentationCommand}" Click="OnPopupActionCompleted" />
-                            <Border Height="1" Background="#28FFFFFF" Margin="0,8" />
-                        </StackPanel>
-                        <!-- Section 0: Cloud Album & Seafile Connection -->
-                        <TextBlock Text="云相册与同步" Foreground="#94A3B8" FontSize="11" Margin="4,0,0,4" />
-                        <Button Style="{StaticResource PopupItemButtonStyle}"
-                                HorizontalContentAlignment="Stretch"
-                                Background="#2038BDF8"
-                                Command="{Binding OpenCloudAlbumCommand}"
-                                Click="OnPopupActionCompleted">
-                            <Grid>
-                                <TextBlock Text="☁️ 云相册"
-                                           Foreground="#E0F2FE"
-                                           FontWeight="SemiBold"
-                                           FontSize="12.5"
-                                           VerticalAlignment="Center"
-                                           HorizontalAlignment="Left" />
-                                <Border HorizontalAlignment="Right"
-                                        VerticalAlignment="Center"
-                                        Background="#30FFFFFF"
-                                        CornerRadius="8"
-                                        Padding="7,2">
-                                    <TextBlock Text="{Binding CloudConnectionStatus}"
-                                               Foreground="#BAE6FD"
-                                               FontSize="10.5" />
-                                </Border>
-                            </Grid>
-                        </Button>
-                        <Button Style="{StaticResource PopupItemButtonStyle}"
-                                Height="32"
-                                Margin="0,3,0,0"
-                                Content="⚙️ Seafile 连接设置"
-                                Foreground="#CBD5E1"
-                                FontSize="12"
-                                Command="{Binding OpenCloudSettingsCommand}"
-                                Click="OnPopupActionCompleted" />
-
-                        <Border Height="1" Background="#28FFFFFF" Margin="0,8" />
-
-                        <!-- Section 1: Low-Frequency Tool (Highlighter) -->
-                        <TextBlock Text="不常用工具" Foreground="#94A3B8" FontSize="11" Margin="4,0,0,4" />
-                        <Button Style="{StaticResource PopupItemButtonStyle}"
-                                Background="#20FACC15"
-                                Click="OnMoreHighlighterButtonClick">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Path Width="15" Height="15" Stretch="Uniform" Fill="#FDE047" Margin="0,0,8,0"
-                                      Data="M6,14 L15,5 L19,9 L10,18 H6 V14 Z M4,20 H20 V22 H4 V20 Z" />
-                                <TextBlock Text="荧光笔（半透明高亮标注）" Foreground="#FEF08A" FontWeight="SemiBold" FontSize="12.5" />
+                    <Grid>
+                        <!-- Level 1: Clean Compact Root Menu -->
+                        <StackPanel x:Name="MoreRootPanel">
+                            <StackPanel Visibility="{Binding IsPresentationCanvas, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="WPS 放映 · 批注仅本次有效" Foreground="#93C5FD" FontSize="11.5" Margin="4,0,0,4" />
+                                <Button Style="{StaticResource PopupItemButtonStyle}" Content="⏹ 结束 WPS 放映"
+                                        Command="{Binding EndPresentationCommand}" Click="OnPopupActionCompleted" />
+                                <Border Height="1" Background="#28FFFFFF" Margin="0,7" />
                             </StackPanel>
-                        </Button>
-                        <StackPanel Margin="4,6,4,2">
-                            <ItemsControl ItemsSource="{Binding ColorPresets}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
+
+                            <!-- Quick Direct Access: Cloud Album & Seafile -->
+                            <Button Style="{StaticResource PopupItemButtonStyle}"
+                                    HorizontalContentAlignment="Stretch"
+                                    Background="#2038BDF8"
+                                    Command="{Binding OpenCloudAlbumCommand}"
+                                    Click="OnPopupActionCompleted">
+                                <Grid>
+                                    <TextBlock Text="☁️ 云相册"
+                                               Foreground="#E0F2FE"
+                                               FontWeight="SemiBold"
+                                               FontSize="12.5"
+                                               VerticalAlignment="Center"
+                                               HorizontalAlignment="Left" />
+                                    <Border HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            Background="#30FFFFFF"
+                                            CornerRadius="8"
+                                            Padding="7,2">
+                                        <TextBlock Text="{Binding CloudConnectionStatus}"
+                                                   Foreground="#BAE6FD"
+                                                   FontSize="10.5" />
+                                    </Border>
+                                </Grid>
+                            </Button>
+                            <Button Style="{StaticResource PopupItemButtonStyle}"
+                                    Height="34"
+                                    Margin="0,3,0,0"
+                                    Content="⚙️ Seafile 连接设置"
+                                    Foreground="#CBD5E1"
+                                    FontSize="12"
+                                    Command="{Binding OpenCloudSettingsCommand}"
+                                    Click="OnPopupActionCompleted" />
+
+                            <Border Height="1" Background="#24FFFFFF" Margin="0,8" />
+
+                            <!-- Categorized Submenu Entries -->
+                            <Button x:Name="MoreOpenHighlighterButton"
+                                    Style="{StaticResource PopupItemButtonStyle}"
+                                    HorizontalContentAlignment="Stretch"
+                                    Click="OnOpenHighlighterSubmenuClick">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                        <Path Width="14" Height="14" Stretch="Uniform" Fill="#FDE047" Margin="0,0,8,0"
+                                              Data="M6,14 L15,5 L19,9 L10,18 H6 V14 Z M4,20 H20 V22 H4 V20 Z" />
+                                        <TextBlock Text="荧光笔" Foreground="#F8FAFC" FontSize="12.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                        <TextBlock Text="{Binding HighlighterThickness, StringFormat={}{0:F0} px}"
+                                                   Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Text="›" Foreground="#94A3B8" FontSize="16" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+
+                            <Button x:Name="MoreOpenGestureButton"
+                                    Style="{StaticResource PopupItemButtonStyle}"
+                                    HorizontalContentAlignment="Stretch"
+                                    Margin="0,2,0,0"
+                                    Click="OnOpenGestureSubmenuClick">
+                                <Grid>
+                                    <TextBlock Text="🖐️ 白板手势与界面" Foreground="#F8FAFC" FontSize="12.5"
+                                               VerticalAlignment="Center" HorizontalAlignment="Left" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                        <TextBlock Text="{Binding WhiteboardGestureSummary}"
+                                                   Foreground="#60A5FA" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Text="›" Foreground="#94A3B8" FontSize="16" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+
+                            <Button x:Name="MoreOpenDisplayButton"
+                                    Style="{StaticResource PopupItemButtonStyle}"
+                                    HorizontalContentAlignment="Stretch"
+                                    Margin="0,2,0,0"
+                                    Click="OnOpenDisplaySubmenuClick">
+                                <Grid>
+                                    <TextBlock Text="🖥️ 投射屏幕" Foreground="#F8FAFC" FontSize="12.5"
+                                               VerticalAlignment="Center" HorizontalAlignment="Left" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                        <TextBlock Text="{Binding CurrentDisplayShortLabel}"
+                                                   Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Text="›" Foreground="#94A3B8" FontSize="16" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+
+                            <Button x:Name="MoreOpenFileButton"
+                                    Style="{StaticResource PopupItemButtonStyle}"
+                                    HorizontalContentAlignment="Stretch"
+                                    Margin="0,2,0,0"
+                                    Click="OnOpenFileSubmenuClick">
+                                <Grid>
+                                    <TextBlock Text="📁 文件与导出" Foreground="#F8FAFC" FontSize="12.5"
+                                               VerticalAlignment="Center" HorizontalAlignment="Left" />
+                                    <TextBlock Text="›" Foreground="#94A3B8" FontSize="16"
+                                               VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,-2,0,0" />
+                                </Grid>
+                            </Button>
+
+                            <Border Height="1" Background="#24FFFFFF" Margin="0,8,0,6" />
+                            <Button Style="{StaticResource PopupItemButtonStyle}"
+                                    Background="#28EF4444"
+                                    Command="{Binding ExitAppCommand}" Click="OnPopupActionCompleted">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Width="14" Height="14" Stretch="Uniform" Stroke="#FCA5A5" StrokeThickness="2" Margin="0,0,8,0"
+                                          Data="M12,2 V11 M6.6,5.2 A8,8 0 1 0 17.4,5.2" />
+                                    <TextBlock Text="退出 InkFlow" Foreground="#FECACA" FontWeight="SemiBold" FontSize="12.5" />
+                                </StackPanel>
+                            </Button>
+
+                            <TextBlock Text="{Binding StatusMessage}" Foreground="#93C5FD" FontSize="10.5"
+                                       TextTrimming="CharacterEllipsis" Margin="4,8,4,0" />
+                        </StackPanel>
+
+                        <!-- Level 2A: Highlighter Submenu -->
+                        <StackPanel x:Name="MoreHighlighterPanel" Visibility="Collapsed">
+                            <Button Style="{StaticResource SubmenuBackButtonStyle}" Click="OnBackToMoreRootClick">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="‹" FontSize="16" Foreground="#93C5FD" Margin="0,-2,6,0" />
+                                    <TextBlock Text="返回 · 荧光笔" FontSize="12" FontWeight="SemiBold" Foreground="#E2E8F0" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource PopupItemButtonStyle}"
+                                    Background="#20FACC15"
+                                    Click="OnMoreHighlighterButtonClick">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Width="15" Height="15" Stretch="Uniform" Fill="#FDE047" Margin="0,0,8,0"
+                                          Data="M6,14 L15,5 L19,9 L10,18 H6 V14 Z M4,20 H20 V22 H4 V20 Z" />
+                                    <TextBlock Text="启用荧光笔（半透明高亮）" Foreground="#FEF08A" FontWeight="SemiBold" FontSize="12.5" />
+                                </StackPanel>
+                            </Button>
+                            <StackPanel Margin="4,8,4,2">
+                                <TextBlock Text="颜色预设" Foreground="#94A3B8" FontSize="10.5" Margin="2,0,0,4" />
+                                <ItemsControl ItemsSource="{Binding ColorPresets}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Width="26" Height="26" Margin="3" Cursor="Hand"
+                                                    Click="OnMoreHighlighterColorClick"
+                                                    Tag="{Binding Color}"
+                                                    ToolTip="{Binding Name}">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Ellipse Fill="{Binding Color, Converter={StaticResource ColorRgbaToBrush}}"
+                                                                 Opacity="0.78"
+                                                                 Stroke="#CCFFFFFF" StrokeThickness="1.5" />
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Grid Margin="2,8,2,0">
+                                    <TextBlock Text="荧光笔粗细" Foreground="#94A3B8" FontSize="10.5" HorizontalAlignment="Left" />
+                                    <TextBlock Text="{Binding HighlighterThickness, StringFormat={}{0:F0} px}" Foreground="#E2E8F0" FontSize="10.5" HorizontalAlignment="Right" />
+                                </Grid>
+                                <Slider Minimum="12" Maximum="48" TickFrequency="2" IsSnapToTickEnabled="True"
+                                        Height="26" VerticalAlignment="Center" Cursor="Hand"
+                                        controls:SliderBehavior.JumpAndDrag="True"
+                                        Value="{Binding HighlighterThickness}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Level 2B: Whiteboard Gestures & Toolbar UI Submenu -->
+                        <StackPanel x:Name="MoreGesturePanel" Visibility="Collapsed">
+                            <Button Style="{StaticResource SubmenuBackButtonStyle}" Click="OnBackToMoreRootClick">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="‹" FontSize="16" Foreground="#93C5FD" Margin="0,-2,6,0" />
+                                    <TextBlock Text="返回 · 白板手势与界面" FontSize="12" FontWeight="SemiBold" Foreground="#E2E8F0" />
+                                </StackPanel>
+                            </Button>
+
+                            <Border Background="#14FFFFFF" CornerRadius="10" Padding="10,9" Margin="0,0,0,6">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,10,0">
+                                        <TextBlock Text="双指拖动白板" Foreground="#F8FAFC" FontSize="12.5" FontWeight="SemiBold" />
+                                        <TextBlock Text="两根手指同时滑动白板即可平移" Foreground="#94A3B8" FontSize="10.5" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="TwoFingerPanToggle"
+                                              Grid.Column="1"
+                                              Style="{StaticResource MenuToggleSwitchStyle}"
+                                              IsChecked="{Binding TwoFingerPanEnabled, Mode=TwoWay}" />
+                                </Grid>
+                            </Border>
+
+                            <Border Background="#14FFFFFF" CornerRadius="10" Padding="10,9">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,10,0">
+                                        <TextBlock Text="显示“平移”按钮" Foreground="#F8FAFC" FontSize="12.5" FontWeight="SemiBold" />
+                                        <TextBlock Text="在白板工具栏显示单指平移开关" Foreground="#94A3B8" FontSize="10.5" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="ShowPanButtonToggle"
+                                              Grid.Column="1"
+                                              Style="{StaticResource MenuToggleSwitchStyle}"
+                                              IsChecked="{Binding ShowPanToolbarButton, Mode=TwoWay}" />
+                                </Grid>
+                            </Border>
+
+                            <TextBlock Text="两项开关彼此独立，修改后自动记住。" Foreground="#64748B" FontSize="10.5" Margin="4,8,4,0" />
+                        </StackPanel>
+
+                        <!-- Level 2C: Display Switcher Submenu -->
+                        <StackPanel x:Name="MoreDisplayPanel" Visibility="Collapsed">
+                            <Button Style="{StaticResource SubmenuBackButtonStyle}" Click="OnBackToMoreRootClick">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="‹" FontSize="16" Foreground="#93C5FD" Margin="0,-2,6,0" />
+                                    <TextBlock Text="返回 · 投射屏幕" FontSize="12" FontWeight="SemiBold" Foreground="#E2E8F0" />
+                                </StackPanel>
+                            </Button>
+                            <Grid Margin="4,0,4,6">
+                                <TextBlock Text="选择投射目标" Foreground="#94A3B8" FontSize="11" HorizontalAlignment="Left" />
+                                <TextBlock Text="{Binding CurrentDisplayShortLabel, StringFormat=当前：{0}}" Foreground="#60A5FA" FontSize="11" HorizontalAlignment="Right" />
+                            </Grid>
+                            <ItemsControl ItemsSource="{Binding Displays}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button Width="24" Height="24" Margin="3" Cursor="Hand"
-                                                Click="OnMoreHighlighterColorClick"
-                                                Tag="{Binding Color}"
-                                                ToolTip="{Binding Name}">
-                                            <Button.Template>
-                                                <ControlTemplate TargetType="Button">
-                                                    <Ellipse Fill="{Binding Color, Converter={StaticResource ColorRgbaToBrush}}"
-                                                             Opacity="0.75"
-                                                             Stroke="#CCFFFFFF" StrokeThickness="1.5" />
-                                                </ControlTemplate>
-                                            </Button.Template>
+                                        <Button Style="{StaticResource PopupItemButtonStyle}" Height="42"
+                                                Command="{Binding DataContext.SelectDisplayCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}" Click="OnPopupActionCompleted">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding ShortLabel}" FontWeight="SemiBold" Foreground="White" FontSize="12" />
+                                                <TextBlock Text="{Binding DetailLabel}" FontSize="10.5" Foreground="#94A3B8" />
+                                            </StackPanel>
                                         </Button>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <Grid Margin="2,4,2,0">
-                                <TextBlock Text="荧光笔粗细" Foreground="#94A3B8" FontSize="10.5" HorizontalAlignment="Left" />
-                                <TextBlock Text="{Binding HighlighterThickness, StringFormat={}{0:F0} px}" Foreground="#E2E8F0" FontSize="10.5" HorizontalAlignment="Right" />
-                            </Grid>
-                            <Slider Minimum="12" Maximum="48" TickFrequency="2" IsSnapToTickEnabled="True"
-                                    Height="24" VerticalAlignment="Center" Cursor="Hand"
-                                    controls:SliderBehavior.JumpAndDrag="True"
-                                    Value="{Binding HighlighterThickness}" />
+                            <Button Style="{StaticResource PopupItemButtonStyle}" Height="36" Margin="0,4,0,0" Content="🔄 重新检测显示器"
+                                    Command="{Binding RefreshDisplaysCommandActionCommand}" Click="OnPopupActionCompleted" />
                         </StackPanel>
 
-                        <Border Height="1" Background="#28FFFFFF" Margin="0,8" />
-
-                        <!-- Section 2: Display Switcher -->
-                        <Grid Margin="4,0,4,4">
-                            <TextBlock Text="投射屏幕" Foreground="#94A3B8" FontSize="11" HorizontalAlignment="Left" />
-                            <TextBlock Text="{Binding CurrentDisplayShortLabel, StringFormat=当前：{0}}" Foreground="#60A5FA" FontSize="11" HorizontalAlignment="Right" />
-                        </Grid>
-                        <ItemsControl ItemsSource="{Binding Displays}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Button Style="{StaticResource PopupItemButtonStyle}" Height="42"
-                                            Command="{Binding DataContext.SelectDisplayCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                            CommandParameter="{Binding}" Click="OnPopupActionCompleted">
-                                        <StackPanel>
-                                            <TextBlock Text="{Binding ShortLabel}" FontWeight="SemiBold" Foreground="White" FontSize="12" />
-                                            <TextBlock Text="{Binding DetailLabel}" FontSize="10.5" Foreground="#94A3B8" />
-                                        </StackPanel>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <Button Style="{StaticResource PopupItemButtonStyle}" Height="34" Content="🔄 重新检测显示器"
-                                Command="{Binding RefreshDisplaysCommandActionCommand}" Click="OnPopupActionCompleted" />
-
-                        <Border Height="1" Background="#28FFFFFF" Margin="0,8" />
-
-                        <!-- Section 3: File Operations -->
-                        <TextBlock Text="文件与导出" Foreground="#94A3B8" FontSize="11" Margin="4,0,0,4" />
-                        <Button Style="{StaticResource PopupItemButtonStyle}" Content="💾 保存白板文档"
-                                Command="{Binding SaveDocumentCommand}" Click="OnPopupActionCompleted" />
-                        <Button Style="{StaticResource PopupItemButtonStyle}" Content="📂 打开白板文档"
-                                Command="{Binding OpenDocumentCommand}" Click="OnPopupActionCompleted" />
-                        <Button Style="{StaticResource PopupItemButtonStyle}" Content="🖼️ 导出当前页 PNG"
-                                Command="{Binding ExportPngCommand}" Click="OnPopupActionCompleted" />
-
-                        <Border Height="1" Background="#24FFFFFF" Margin="0,8,0,6" />
-                        <Button Style="{StaticResource PopupItemButtonStyle}"
-                                Background="#28EF4444"
-                                Command="{Binding ExitAppCommand}" Click="OnPopupActionCompleted">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Path Width="14" Height="14" Stretch="Uniform" Stroke="#FCA5A5" StrokeThickness="2" Margin="0,0,8,0"
-                                      Data="M12,2 V11 M6.6,5.2 A8,8 0 1 0 17.4,5.2" />
-                                <TextBlock Text="退出 InkFlow" Foreground="#FECACA" FontWeight="SemiBold" FontSize="12.5" />
-                            </StackPanel>
-                        </Button>
-
-                        <TextBlock Text="{Binding StatusMessage}" Foreground="#93C5FD" FontSize="10.5"
-                                   TextTrimming="CharacterEllipsis" Margin="4,8,4,0" />
-                    </StackPanel>
+                        <!-- Level 2D: File & Export Submenu -->
+                        <StackPanel x:Name="MoreFilePanel" Visibility="Collapsed">
+                            <Button Style="{StaticResource SubmenuBackButtonStyle}" Click="OnBackToMoreRootClick">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="‹" FontSize="16" Foreground="#93C5FD" Margin="0,-2,6,0" />
+                                    <TextBlock Text="返回 · 文件与导出" FontSize="12" FontWeight="SemiBold" Foreground="#E2E8F0" />
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource PopupItemButtonStyle}" Content="💾 保存白板文档"
+                                    Command="{Binding SaveDocumentCommand}" Click="OnPopupActionCompleted" />
+                            <Button Style="{StaticResource PopupItemButtonStyle}" Content="📂 打开白板文档"
+                                    Command="{Binding OpenDocumentCommand}" Click="OnPopupActionCompleted" />
+                            <Button Style="{StaticResource PopupItemButtonStyle}" Content="🖼️ 导出当前页 PNG"
+                                    Command="{Binding ExportPngCommand}" Click="OnPopupActionCompleted" />
+                        </StackPanel>
+                    </Grid>
                 </ScrollViewer>
             </Border>
         </Popup>

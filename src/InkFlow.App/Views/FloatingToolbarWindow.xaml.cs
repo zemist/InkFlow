@@ -240,8 +240,40 @@ public partial class FloatingToolbarWindow : Window
 
     private void OnBackgroundButtonClick(object sender, RoutedEventArgs e) => TogglePopup(BackgroundPopup);
     private void OnPageListButtonClick(object sender, RoutedEventArgs e) => TogglePopup(PageListPopup);
-    private void OnMoreButtonClick(object sender, RoutedEventArgs e) => TogglePopup(MorePopup);
+
+    private void OnMoreButtonClick(object sender, RoutedEventArgs e)
+    {
+        ShowMoreSubmenu(MoreSubmenuPage.Root);
+        TogglePopup(MorePopup);
+    }
+
+    private void OnMorePopupClosed(object? sender, EventArgs e) => ShowMoreSubmenu(MoreSubmenuPage.Root);
+    private void OnBackToMoreRootClick(object sender, RoutedEventArgs e) => ShowMoreSubmenu(MoreSubmenuPage.Root);
+    private void OnOpenHighlighterSubmenuClick(object sender, RoutedEventArgs e) => ShowMoreSubmenu(MoreSubmenuPage.Highlighter);
+    private void OnOpenGestureSubmenuClick(object sender, RoutedEventArgs e) => ShowMoreSubmenu(MoreSubmenuPage.Gesture);
+    private void OnOpenDisplaySubmenuClick(object sender, RoutedEventArgs e) => ShowMoreSubmenu(MoreSubmenuPage.Display);
+    private void OnOpenFileSubmenuClick(object sender, RoutedEventArgs e) => ShowMoreSubmenu(MoreSubmenuPage.File);
+
     private void OnPopupActionCompleted(object sender, RoutedEventArgs e) => CloseAllPopups();
+
+    private void ShowMoreSubmenu(MoreSubmenuPage page)
+    {
+        MoreRootPanel.Visibility = page == MoreSubmenuPage.Root ? Visibility.Visible : Visibility.Collapsed;
+        MoreHighlighterPanel.Visibility = page == MoreSubmenuPage.Highlighter ? Visibility.Visible : Visibility.Collapsed;
+        MoreGesturePanel.Visibility = page == MoreSubmenuPage.Gesture ? Visibility.Visible : Visibility.Collapsed;
+        MoreDisplayPanel.Visibility = page == MoreSubmenuPage.Display ? Visibility.Visible : Visibility.Collapsed;
+        MoreFilePanel.Visibility = page == MoreSubmenuPage.File ? Visibility.Visible : Visibility.Collapsed;
+        MoreMenuScrollViewer.ScrollToTop();
+    }
+
+    private enum MoreSubmenuPage
+    {
+        Root,
+        Highlighter,
+        Gesture,
+        Display,
+        File
+    }
 
     private void TogglePopup(System.Windows.Controls.Primitives.Popup target)
     {
@@ -255,6 +287,7 @@ public partial class FloatingToolbarWindow : Window
         BackgroundPopup.IsOpen = false;
         PageListPopup.IsOpen = false;
         MorePopup.IsOpen = false;
+        ShowMoreSubmenu(MoreSubmenuPage.Root);
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)

@@ -17,6 +17,8 @@ public sealed record UserPreferences
     public string LaserColorHex { get; init; } = "#FFFF3B30";
     public double LaserHoldSeconds { get; init; } = 1.2;
     public double LaserThickness { get; init; } = 9.0;
+    public bool TwoFingerPanEnabled { get; init; } = true;
+    public bool ShowPanToolbarButton { get; init; } = true;
     public string? LastDisplayId { get; init; }
 }
 

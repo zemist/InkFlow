@@ -165,6 +165,13 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _shapeAlignmentEnabled;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(WhiteboardGestureSummary))]
+    private bool _twoFingerPanEnabled = true;
+
+    [ObservableProperty]
+    private bool _showPanToolbarButton = true;
+
+    [ObservableProperty]
     private ColorRgba _penColor = ColorRgba.Black;
 
     [ObservableProperty]
@@ -241,6 +248,7 @@ public sealed partial class MainViewModel : ObservableObject
             : _whiteboardSession.CurrentPage.PaperPattern;
 
     public string CurrentDisplayShortLabel => SelectedDisplay?.ShortLabel ?? "主屏";
+    public string WhiteboardGestureSummary => TwoFingerPanEnabled ? "双指开" : "双指关";
     public string PageIndicatorText => $"{CurrentPageNumber} / {PageCount}";
     public string ZoomLabel => $"{Math.Round(ViewportZoom * 100)}%";
     public string EraserModeLabel => UseStrokeEraser ? "笔迹擦" : "范围擦";
@@ -357,6 +365,24 @@ public sealed partial class MainViewModel : ObservableObject
     {
         SavePreferences();
         StatusMessage = value ? "触摸图形对齐：已开启" : "触摸图形对齐：已关闭";
+    }
+
+    partial void OnTwoFingerPanEnabledChanged(bool value)
+    {
+        SavePreferences();
+        StatusMessage = value ? "双指拖动白板：已开启" : "双指拖动白板：已关闭";
+        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    partial void OnShowPanToolbarButtonChanged(bool value)
+    {
+        if (!value && ActiveTool == ToolKind.Pan)
+        {
+            ActiveTool = ToolKind.Pen;
+        }
+
+        SavePreferences();
+        StatusMessage = value ? "工具栏平移按钮：已显示" : "工具栏平移按钮：已隐藏";
     }
 
     partial void OnUseStrokeEraserChanged(bool value)
@@ -596,8 +622,21 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void ClearPage()
     {
-        ActiveSession.ClearCurrentPage();
-        StatusMessage = "已清屏（可撤销）";
+        bool hadStrokes = ActiveSession.CurrentPage.Strokes.Count > 0;
+        bool hasImages = ActiveSession.CurrentPage.Images.Count > 0;
+
+        if (!hadStrokes)
+        {
+            StatusMessage = hasImages
+                ? "无笔迹可清（如需删图片，请用「选择」点选图片后删除）"
+                : "当前页已经是空的";
+            return;
+        }
+
+        ActiveSession.ClearCurrentPageStrokes();
+        StatusMessage = hasImages
+            ? "已清空笔迹（已保留图片，可撤销）"
+            : "已清屏（可撤销）";
     }
 
     [RelayCommand]
@@ -866,6 +905,8 @@ public sealed partial class MainViewModel : ObservableObject
 
             LaserHoldSeconds = prefs.LaserHoldSeconds;
             LaserThickness = prefs.LaserThickness;
+            TwoFingerPanEnabled = prefs.TwoFingerPanEnabled;
+            ShowPanToolbarButton = prefs.ShowPanToolbarButton;
         }
         finally
         {
@@ -898,6 +939,8 @@ public sealed partial class MainViewModel : ObservableObject
                 LaserColorHex = LaserColor.ToHex(),
                 LaserHoldSeconds = LaserHoldSeconds,
                 LaserThickness = LaserThickness,
+                TwoFingerPanEnabled = TwoFingerPanEnabled,
+                ShowPanToolbarButton = ShowPanToolbarButton,
                 LastDisplayId = _beforeShow?.DisplayId ?? SelectedDisplay?.Info.Id
             });
         }

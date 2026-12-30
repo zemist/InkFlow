@@ -201,6 +201,18 @@ public sealed class BoardSessionService : IBoardSessionService
         TouchAndNotifyContentChanged();
     }
 
+    public void ClearCurrentPageStrokes()
+    {
+        if (CurrentPage.Strokes.Count == 0)
+        {
+            return;
+        }
+
+        var command = new ClearStrokesCommand(CurrentPage);
+        GetCurrentStack().Execute(command);
+        TouchAndNotifyContentChanged();
+    }
+
     private static void ValidateImageTransform(
         double centerX,
         double centerY,

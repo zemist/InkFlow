@@ -55,6 +55,10 @@ public partial class CanvasOverlayWindow : Window
     private double _panStartOffsetX;
     private double _panStartOffsetY;
 
+    // Two-finger whiteboard Pan state
+    private readonly TwoFingerPanTracker _twoFingerPanTracker = new();
+    private bool _suppressCollectedStrokeDuringTwoFingerPan;
+
     private static readonly Brush SnappedAngleBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248));
     private static readonly Brush FreeAngleBorderBrush = new SolidColorBrush(Color.FromArgb(102, 255, 255, 255));
 
@@ -124,7 +128,11 @@ public partial class CanvasOverlayWindow : Window
         MainInkCanvas.PreviewMouseWheel += OnCanvasPreviewMouseWheel;
         SourceInitialized += OnSourceInitialized;
         KeyDown += OnWindowKeyDown;
-        Deactivated += (_, _) => LaserOverlay.EndActiveTrail();
+        Deactivated += (_, _) =>
+        {
+            LaserOverlay.EndActiveTrail();
+            ResetTwoFingerPan(restoreEditingMode: true);
+        };
         LostMouseCapture += (_, _) => LaserOverlay.EndActiveTrail();
         Closed += OnWindowClosed;
     }
@@ -191,6 +199,11 @@ public partial class CanvasOverlayWindow : Window
 
     private void ApplyViewModelState()
     {
+        if (!_viewModel.IsWhiteboardMode || !_viewModel.TwoFingerPanEnabled)
+        {
+            ResetTwoFingerPan(restoreEditingMode: false);
+        }
+
         if (_viewModel.ActiveTool != ToolKind.Select && (_selectedStrokeIds.Count > 0 || _selectedImageId.HasValue))
         {
             ClearSelectionVisual();
@@ -385,6 +398,12 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnMainInkCanvasStrokeCollected(object sender, InkCanvasStrokeCollectedEventArgs e)
     {
+        if (_suppressCollectedStrokeDuringTwoFingerPan)
+        {
+            MainInkCanvas.Strokes.Remove(e.Stroke);
+            return;
+        }
+
         if (_isSyncingFromSession)
         {
             return;
@@ -418,6 +437,12 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnCanvasPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (_twoFingerPanTracker.IsPanningOrCoolingDown)
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (TryStepPresentation(e))
         {
             return;
@@ -494,6 +519,12 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnCanvasPreviewMouseMove(object sender, MouseEventArgs e)
     {
+        if (_twoFingerPanTracker.IsPanningOrCoolingDown)
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (_viewModel.ActiveTool == ToolKind.PointEraser || _isPalmEraseOverride)
         {
             double diameter = _isPalmEraseOverride ? EraserCircleIndicator.Width : _viewModel.EraserDiameterDip;
@@ -569,6 +600,12 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnCanvasPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (_twoFingerPanTracker.IsPanningOrCoolingDown)
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (IsPresentationMouse(e))
         {
             e.Handled = true;
@@ -677,6 +714,55 @@ public partial class CanvasOverlayWindow : Window
         FlushPendingEraserCommit();
     }
 
+    private void BeginTwoFingerPan()
+    {
+        _suppressCollectedStrokeDuringTwoFingerPan = true;
+
+        if (_isPanning)
+        {
+            _isPanning = false;
+            MainInkCanvas.ReleaseMouseCapture();
+        }
+
+        if (_isDrawingShape)
+        {
+            _isDrawingShape = false;
+            _latestPreviewStrokes = null;
+            ShapePreviewInkCanvas.Strokes.Clear();
+            CircleCenterIndicator.Visibility = Visibility.Collapsed;
+            MainInkCanvas.ReleaseMouseCapture();
+        }
+
+        if (_isLassoSelecting)
+        {
+            _isLassoSelecting = false;
+            _lassoPoints.Clear();
+            LassoSelectionFill.Visibility = Visibility.Collapsed;
+            LassoSelectionPath.Visibility = Visibility.Collapsed;
+            SelectionHighlightInkCanvas.Strokes.Clear();
+            MainInkCanvas.ReleaseMouseCapture();
+        }
+
+        if (LaserOverlay.HasActiveTrail)
+        {
+            LaserOverlay.EndActiveTrail();
+            MainInkCanvas.ReleaseMouseCapture();
+        }
+
+        MainInkCanvas.EditingMode = InkCanvasEditingMode.None;
+    }
+
+    private void ResetTwoFingerPan(bool restoreEditingMode)
+    {
+        bool wasActive = _twoFingerPanTracker.Reset();
+        bool wasSuppressing = _suppressCollectedStrokeDuringTwoFingerPan;
+        _suppressCollectedStrokeDuringTwoFingerPan = false;
+        if (restoreEditingMode && (wasActive || wasSuppressing))
+        {
+            ApplyEditingModeAndStyle();
+        }
+    }
+
     private void OnCanvasPreviewTouchDown(object sender, TouchEventArgs e)
     {
         var touchPoint = e.GetTouchPoint(MainInkCanvas);
@@ -690,17 +776,58 @@ public partial class CanvasOverlayWindow : Window
 
         if (action == PlatformTouchAction.AreaErase && !_viewModel.IsClickThroughActive)
         {
+            ResetTwoFingerPan(restoreEditingMode: false);
             _isPalmEraseOverride = true;
             _activePalmTouchId = e.TouchDevice.Id;
             double diameter = Math.Clamp(Math.Max(touchPoint.Size.Width, touchPoint.Size.Height), 36.0, 140.0);
             MainInkCanvas.EraserShape = new EllipseStylusShape(diameter, diameter);
             MainInkCanvas.EditingMode = InkCanvasEditingMode.EraseByPoint;
             UpdateEraserCirclePosition(touchPoint.Position, diameter);
+            return;
+        }
+
+        bool canStartTwoFingerPan =
+            _viewModel.IsWhiteboardMode &&
+            _viewModel.TwoFingerPanEnabled &&
+            !_viewModel.IsClickThroughActive &&
+            !_isPalmEraseOverride;
+
+        var panUpdate = _twoFingerPanTracker.OnTouchDown(
+            e.TouchDevice.Id,
+            e.GetTouchPoint(RootCanvasHost).Position,
+            canStartTwoFingerPan);
+
+        if (panUpdate.Kind == TwoFingerPanKind.Started)
+        {
+            BeginTwoFingerPan();
+            e.Handled = true;
+            return;
+        }
+
+        if (panUpdate.IsBlockingSingleTouch)
+        {
+            e.Handled = true;
         }
     }
 
     private void OnCanvasPreviewTouchMove(object sender, TouchEventArgs e)
     {
+        if (_twoFingerPanTracker.IsPanningOrCoolingDown)
+        {
+            var panUpdate = _twoFingerPanTracker.OnTouchMove(
+                e.TouchDevice.Id,
+                e.GetTouchPoint(RootCanvasHost).Position);
+
+            if (panUpdate.Kind == TwoFingerPanKind.Active)
+            {
+                ViewportTranslateTransform.X += panUpdate.DeltaX;
+                ViewportTranslateTransform.Y += panUpdate.DeltaY;
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         var touchPoint = e.GetTouchPoint(MainInkCanvas);
         var action = _touchClassifier.Classify(touchPoint.Size.Width, touchPoint.Size.Height);
 
@@ -722,11 +849,30 @@ public partial class CanvasOverlayWindow : Window
             }
 
             UpdateEraserCirclePosition(touchPoint.Position, EraserCircleIndicator.Width > 1 ? EraserCircleIndicator.Width : 48.0);
+            return;
         }
+
+        // Keep first-finger position fresh in host coordinates so adding a second finger starts smoothly without jumping.
+        _ = _twoFingerPanTracker.OnTouchMove(e.TouchDevice.Id, e.GetTouchPoint(RootCanvasHost).Position);
     }
 
     private void OnCanvasPreviewTouchUp(object sender, TouchEventArgs e)
     {
+        var panUpdate = _twoFingerPanTracker.OnTouchUp(e.TouchDevice.Id);
+        if (panUpdate.Kind == TwoFingerPanKind.Ended)
+        {
+            _suppressCollectedStrokeDuringTwoFingerPan = false;
+            ApplyEditingModeAndStyle();
+            e.Handled = true;
+            return;
+        }
+
+        if (panUpdate.IsBlockingSingleTouch)
+        {
+            e.Handled = true;
+            return;
+        }
+
         FlushPendingEraserCommit();
 
         if (_isPalmEraseOverride && (_activePalmTouchId is null || _activePalmTouchId == e.TouchDevice.Id))

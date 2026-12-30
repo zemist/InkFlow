@@ -26,6 +26,7 @@ public interface IBoardSessionService
         string description = "Transform image");
     void RemoveImage(Guid imageId, string description = "Remove image");
     void ClearCurrentPage();
+    void ClearCurrentPageStrokes();
     void SetCurrentPageBackground(BoardBackground background);
     void SetCurrentPagePaperPattern(BoardPaperPattern pattern);
 

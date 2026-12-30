@@ -385,6 +385,40 @@ public sealed class ClearPageCommand : IUndoableCommand
     }
 }
 
+public sealed class ClearStrokesCommand : IUndoableCommand
+{
+    private readonly BoardPage _page;
+    private IReadOnlyList<StrokeData> _previousStrokes;
+    private bool _hasCapturedPrevious;
+
+    public ClearStrokesCommand(BoardPage page, string? description = null)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        _page = page;
+        _previousStrokes = [.. page.Strokes];
+        Description = description ?? "Clear strokes";
+    }
+
+    public string Description { get; }
+
+    public void Execute()
+    {
+        if (!_hasCapturedPrevious)
+        {
+            _previousStrokes = [.. _page.Strokes];
+            _hasCapturedPrevious = true;
+        }
+
+        _page.ReplaceAllStrokes([]);
+    }
+
+    public void Undo()
+    {
+        _page.ReplaceAllStrokes(_previousStrokes);
+    }
+}
+
 public sealed class ChangeBackgroundCommand : IUndoableCommand
 {
     private readonly BoardPage _page;

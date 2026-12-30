@@ -16,17 +16,25 @@ public partial class FloatingToolbarWindow : Window
 {
     private readonly MainViewModel _viewModel;
     private readonly IOverlayWindowService _overlayWindowService;
+    private readonly AppUpdateViewModel? _updateViewModel;
     private nint _hwnd;
 
     public FloatingToolbarWindow(
         MainViewModel viewModel,
-        IOverlayWindowService overlayWindowService)
+        IOverlayWindowService overlayWindowService,
+        AppUpdateViewModel? updateViewModel = null)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         _overlayWindowService = overlayWindowService ?? throw new ArgumentNullException(nameof(overlayWindowService));
+        _updateViewModel = updateViewModel;
 
         InitializeComponent();
         DataContext = _viewModel;
+        if (_updateViewModel is not null)
+        {
+            MoreUpdatePanel.DataContext = _updateViewModel;
+            MoreUpdateVersionSummary.Text = _updateViewModel.CurrentVersionLabel;
+        }
 
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.TargetDisplayChanged += OnTargetDisplayChanged;
@@ -253,6 +261,7 @@ public partial class FloatingToolbarWindow : Window
     private void OnOpenGestureSubmenuClick(object sender, RoutedEventArgs e) => ShowMoreSubmenu(MoreSubmenuPage.Gesture);
     private void OnOpenDisplaySubmenuClick(object sender, RoutedEventArgs e) => ShowMoreSubmenu(MoreSubmenuPage.Display);
     private void OnOpenFileSubmenuClick(object sender, RoutedEventArgs e) => ShowMoreSubmenu(MoreSubmenuPage.File);
+    private void OnOpenUpdateSubmenuClick(object sender, RoutedEventArgs e) => ShowMoreSubmenu(MoreSubmenuPage.Update);
 
     private void OnPopupActionCompleted(object sender, RoutedEventArgs e) => CloseAllPopups();
 
@@ -263,6 +272,7 @@ public partial class FloatingToolbarWindow : Window
         MoreGesturePanel.Visibility = page == MoreSubmenuPage.Gesture ? Visibility.Visible : Visibility.Collapsed;
         MoreDisplayPanel.Visibility = page == MoreSubmenuPage.Display ? Visibility.Visible : Visibility.Collapsed;
         MoreFilePanel.Visibility = page == MoreSubmenuPage.File ? Visibility.Visible : Visibility.Collapsed;
+        MoreUpdatePanel.Visibility = page == MoreSubmenuPage.Update ? Visibility.Visible : Visibility.Collapsed;
         MoreMenuScrollViewer.ScrollToTop();
     }
 
@@ -272,7 +282,8 @@ public partial class FloatingToolbarWindow : Window
         Highlighter,
         Gesture,
         Display,
-        File
+        File,
+        Update
     }
 
     private void TogglePopup(System.Windows.Controls.Primitives.Popup target)

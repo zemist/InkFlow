@@ -1,4 +1,5 @@
-﻿using System.Windows;
+﻿using System.Diagnostics;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using InkFlow.App.Services;
@@ -14,6 +15,7 @@ using InkFlow.Platform.Displays;
 using InkFlow.Platform.Security;
 using InkFlow.Platform.Sync;
 using InkFlow.Platform.Touch;
+using InkFlow.Platform.Updates;
 using InkFlow.Platform.Windowing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -24,6 +26,7 @@ public partial class App : Application
     private readonly Dictionary<PinnedPanelKind, PinnedToolPanelWindow> _toolPanels = [];
     private ServiceProvider? _serviceProvider;
     private MainViewModel? _mainViewModel;
+    private AppUpdateViewModel? _updateViewModel;
     private ISeafileSessionService? _sessionService;
     private CanvasOverlayWindow? _canvasWindow;
     private FloatingToolbarWindow? _toolbarWindow;
@@ -53,6 +56,9 @@ public partial class App : Application
         _mainViewModel = _serviceProvider.GetRequiredService<MainViewModel>();
         _mainViewModel.ExitRequested += (_, _) => RequestShutdown();
         _mainViewModel.CloudAlbumOpenRequested += OnCloudAlbumOpenRequested;
+
+        _updateViewModel = _serviceProvider.GetRequiredService<AppUpdateViewModel>();
+        _updateViewModel.RestartForUpdateRequested += OnRestartForUpdateRequested;
 
         _sessionService = _serviceProvider.GetRequiredService<ISeafileSessionService>();
         _sessionService.SessionChanged += OnSeafileSessionChanged;
@@ -216,9 +222,43 @@ public partial class App : Application
             _sessionService = null;
         }
 
+        if (_updateViewModel is not null)
+        {
+            _updateViewModel.RestartForUpdateRequested -= OnRestartForUpdateRequested;
+            _updateViewModel = null;
+        }
+
         _mainViewModel = null;
         _serviceProvider?.Dispose();
         base.OnExit(e);
+    }
+
+    private void OnRestartForUpdateRequested(object? sender, EventArgs e)
+    {
+        RequestShutdown();
+    }
+
+    private static Version ResolveCurrentAppVersion()
+    {
+        try
+        {
+            var processPath = Environment.ProcessPath;
+            if (!string.IsNullOrWhiteSpace(processPath) &&
+                processPath.EndsWith("InkFlow.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                var info = FileVersionInfo.GetVersionInfo(processPath);
+                if (info.FileMajorPart > 0 || info.FileMinorPart > 0 || info.FileBuildPart > 0)
+                {
+                    return new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, Math.Max(0, info.FilePrivatePart));
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to compile-time version below.
+        }
+
+        return new Version(1, 2, 0, 0);
     }
 
     private void OnSeafileSessionChanged(object? sender, SeafileSessionChangedEventArgs e)
@@ -264,11 +304,13 @@ public partial class App : Application
             new SeafileGallerySyncService(
                 sp.GetRequiredService<ISeafileSessionService>(),
                 sp.GetRequiredService<ICustomStampRepository>()));
+        services.AddSingleton<IAppUpdater>(_ => new PortableAppUpdater(ResolveCurrentAppVersion()));
 
         // App services & MVVM
         services.AddSingleton<IFileDialogService, WpfFileDialogService>();
         services.AddSingleton<IPngExportService, WpfPngExportService>();
         services.AddSingleton<MainViewModel>();
+        services.AddSingleton<AppUpdateViewModel>();
         services.AddSingleton<CloudAlbumViewModel>();
         services.AddSingleton<StampGalleryViewModel>();
 

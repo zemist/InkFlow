@@ -602,6 +602,23 @@
                                 </Grid>
                             </Button>
 
+                            <Button x:Name="MoreOpenUpdateButton"
+                                    Style="{StaticResource PopupItemButtonStyle}"
+                                    HorizontalContentAlignment="Stretch"
+                                    Margin="0,2,0,0"
+                                    Click="OnOpenUpdateSubmenuClick">
+                                <Grid>
+                                    <TextBlock Text="🔄 检查更新" Foreground="#F8FAFC" FontSize="12.5"
+                                               VerticalAlignment="Center" HorizontalAlignment="Left" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                        <TextBlock x:Name="MoreUpdateVersionSummary"
+                                                   Text=""
+                                                   Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Text="›" Foreground="#94A3B8" FontSize="16" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+
                             <Border Height="1" Background="#24FFFFFF" Margin="0,8,0,6" />
                             <Button Style="{StaticResource PopupItemButtonStyle}"
                                     Background="#28EF4444"
@@ -758,6 +775,93 @@
                                     Command="{Binding OpenDocumentCommand}" Click="OnPopupActionCompleted" />
                             <Button Style="{StaticResource PopupItemButtonStyle}" Content="🖼️ 导出当前页 PNG"
                                     Command="{Binding ExportPngCommand}" Click="OnPopupActionCompleted" />
+                        </StackPanel>
+
+                        <!-- Level 2E: Manual Software Update Submenu -->
+                        <StackPanel x:Name="MoreUpdatePanel" Visibility="Collapsed">
+                            <Button Style="{StaticResource SubmenuBackButtonStyle}" Click="OnBackToMoreRootClick">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="‹" FontSize="16" Foreground="#93C5FD" Margin="0,-2,6,0" />
+                                    <TextBlock Text="返回 · 软件更新" FontSize="12" FontWeight="SemiBold" Foreground="#E2E8F0" />
+                                </StackPanel>
+                            </Button>
+
+                            <Border Background="#14FFFFFF" CornerRadius="10" Padding="10,9" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <Grid>
+                                        <TextBlock Text="当前版本" Foreground="#94A3B8" FontSize="11" HorizontalAlignment="Left" />
+                                        <TextBlock Text="{Binding CurrentVersionLabel}" Foreground="#E2E8F0" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding StatusText}"
+                                               Foreground="#BAE6FD"
+                                               FontSize="11.5"
+                                               TextWrapping="Wrap"
+                                               Margin="0,6,0,0" />
+                                    <ProgressBar Height="6"
+                                                 Margin="0,8,0,0"
+                                                 Minimum="0" Maximum="100"
+                                                 Value="{Binding DownloadProgressPercent}"
+                                                 Foreground="#38BDF8"
+                                                 Background="#28FFFFFF"
+                                                 BorderThickness="0"
+                                                 Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="#202563EB"
+                                    BorderBrush="#5560A5FA"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="10,9"
+                                    Margin="0,0,0,8"
+                                    Visibility="{Binding HasUpdateAvailable, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding ReleaseVersionLabel}"
+                                               Foreground="#F8FAFC"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding ReleaseSizeLabel}"
+                                               Foreground="#93C5FD"
+                                               FontSize="10.5"
+                                               Margin="0,2,0,0" />
+                                    <TextBlock Text="{Binding ReleaseNotesPreview}"
+                                               Foreground="#CBD5E1"
+                                               FontSize="11"
+                                               TextWrapping="Wrap"
+                                               Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Border>
+
+                            <Button x:Name="CheckUpdatesActionButton"
+                                    Style="{StaticResource PopupItemButtonStyle}"
+                                    Background="#22FFFFFF"
+                                    Content="🔍 检查最新版本"
+                                    Command="{Binding CheckForUpdatesCommand}" />
+
+                            <Button x:Name="DownloadAndInstallButton"
+                                    Style="{StaticResource PopupItemButtonStyle}"
+                                    Margin="0,4,0,0"
+                                    Background="#D92563EB"
+                                    FontWeight="SemiBold"
+                                    Content="⬇️ 下载并自动更新重启"
+                                    Command="{Binding DownloadAndInstallCommand}"
+                                    Visibility="{Binding CanInstallInPlace, Converter={StaticResource BoolToVis}}" />
+
+                            <Button x:Name="OpenReleasePageButton"
+                                    Style="{StaticResource PopupItemButtonStyle}"
+                                    Margin="0,4,0,0"
+                                    Background="#2038BDF8"
+                                    Content="🌐 在浏览器打开下载页"
+                                    Command="{Binding OpenReleasePageCommand}"
+                                    Click="OnPopupActionCompleted"
+                                    Visibility="{Binding HasUpdateAvailable, Converter={StaticResource BoolToVis}}" />
+
+                            <TextBlock Text="当前为开发目录版，可点击上方在浏览器下载单文件绿色版。"
+                                       Foreground="#94A3B8"
+                                       FontSize="10.5"
+                                       TextWrapping="Wrap"
+                                       Margin="4,6,4,0"
+                                       Visibility="{Binding ShowDevBuildHint, Converter={StaticResource BoolToVis}}" />
                         </StackPanel>
                     </Grid>
                 </ScrollViewer>

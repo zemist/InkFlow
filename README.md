@@ -8,6 +8,12 @@
   面向 Windows 10 教室电子白板与 Windows 11 笔记本扩展副屏的现代电子白板与桌面批注软件（.NET 10 WPF）
 </p>
 
+<p align="center">
+  <img src="https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet" alt=".NET 10" />
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?logo=windows" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="GPL-3.0 License" />
+</p>
+
 ---
 
 ## 核心特性
@@ -78,6 +84,10 @@ dotnet publish src/InkFlow.App/InkFlow.App.csproj -c Release -r win-x64 --self-c
 
 ---
 
+## 开源协议
+
+本项目采用 **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)** 协议开源：你可以自由免费使用、学习、修改与分发本软件；如果你基于本项目修改并对外发布衍生作品，请同样在 GPL-3.0 协议下公开相应源代码。
+
 ## 致谢
 
-交互灵感参考了开源项目 [Ink-Canvas-Ultra](https://github.com/muqiu-pika/Ink-Canvas-Ultra)，整体架构与代码基于 .NET 10 WPF 完全重写。
+交互灵感参考了开源项目 [Ink-Canvas-Ultra](https://github.com/muqiu-pika/Ink-Canvas-Ultra)，整体架构与代码基于 .NET 10 WPF 从零完全重写。

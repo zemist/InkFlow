@@ -215,4 +215,46 @@ public sealed class TwoFingerPanAndMoreMenuTests
         Assert.True(vm.ActiveSession.Undo());
         Assert.Single(vm.ActiveSession.CurrentPage.Images);
     }
+
+    [Fact]
+    public void TogglePointerPenCommand_TogglesBetweenClickThroughAndPenIncludingDuringWpsPresentation()
+    {
+        var vm = CreateViewModel();
+
+        // Default startup is DesktopAnnotation + Pointer (click-through)
+        Assert.True(vm.IsClickThroughActive);
+
+        vm.TogglePointerPenCommand.Execute(null);
+        Assert.Equal(CanvasMode.DesktopAnnotation, vm.CanvasMode);
+        Assert.Equal(ToolKind.Pen, vm.ActiveTool);
+        Assert.False(vm.IsClickThroughActive);
+
+        vm.TogglePointerPenCommand.Execute(null);
+        Assert.Equal(CanvasMode.DesktopAnnotation, vm.CanvasMode);
+        Assert.Equal(ToolKind.Pointer, vm.ActiveTool);
+        Assert.True(vm.IsClickThroughActive);
+
+        // From Whiteboard mode, toggling switches directly to desktop click-through so teacher can click video/desktop.
+        vm.CanvasMode = CanvasMode.Whiteboard;
+        Assert.False(vm.IsClickThroughActive);
+        vm.TogglePointerPenCommand.Execute(null);
+        Assert.Equal(CanvasMode.DesktopAnnotation, vm.CanvasMode);
+        Assert.Equal(ToolKind.Pointer, vm.ActiveTool);
+        Assert.True(vm.IsClickThroughActive);
+
+        // During WPS slideshow presentation, toggling Pointer <-> Pen keeps presentation session intact.
+        vm.UpdatePresentation(Slide(1));
+        Assert.True(vm.IsPresentationCanvas);
+        Assert.Equal(ToolKind.Pen, vm.ActiveTool);
+
+        vm.TogglePointerPenCommand.Execute(null);
+        Assert.True(vm.IsPresentationCanvas);
+        Assert.True(vm.IsClickThroughActive);
+        Assert.Equal(ToolKind.Pointer, vm.ActiveTool);
+
+        vm.TogglePointerPenCommand.Execute(null);
+        Assert.True(vm.IsPresentationCanvas);
+        Assert.False(vm.IsClickThroughActive);
+        Assert.Equal(ToolKind.Pen, vm.ActiveTool);
+    }
 }

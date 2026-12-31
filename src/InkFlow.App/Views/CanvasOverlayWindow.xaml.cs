@@ -36,6 +36,8 @@ public partial class CanvasOverlayWindow : Window
     private readonly ITouchContactClassifier _touchClassifier;
     private readonly IPngExportService _pngExportService;
     private readonly StampGalleryViewModel? _stampGalleryViewModel;
+    private readonly IGlobalHotkeyService? _globalHotkeyService;
+    private bool _pointerPenHotkeyRegistered;
 
     private nint _hwnd;
     private HwndSource? _hwndSource;
@@ -103,7 +105,8 @@ public partial class CanvasOverlayWindow : Window
         IOverlayWindowService overlayWindowService,
         ITouchContactClassifier touchClassifier,
         IPngExportService pngExportService,
-        StampGalleryViewModel? stampGalleryViewModel = null)
+        StampGalleryViewModel? stampGalleryViewModel = null,
+        IGlobalHotkeyService? globalHotkeyService = null)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         _displayService = displayService ?? throw new ArgumentNullException(nameof(displayService));
@@ -111,6 +114,7 @@ public partial class CanvasOverlayWindow : Window
         _touchClassifier = touchClassifier ?? throw new ArgumentNullException(nameof(touchClassifier));
         _pngExportService = pngExportService ?? throw new ArgumentNullException(nameof(pngExportService));
         _stampGalleryViewModel = stampGalleryViewModel;
+        _globalHotkeyService = globalHotkeyService;
 
         InitializeComponent();
         DataContext = _viewModel;
@@ -146,6 +150,12 @@ public partial class CanvasOverlayWindow : Window
         _overlayWindowService.HideFromAltTab(_hwnd, hide: true);
         _overlayWindowService.SetTopMost(_hwnd, topMost: true);
 
+        _pointerPenHotkeyRegistered = _globalHotkeyService?.Register(
+            _hwnd,
+            GlobalHotkeyConstants.TogglePointerPenId,
+            GlobalHotkeyModifiers.Control | GlobalHotkeyModifiers.Alt | GlobalHotkeyModifiers.NoRepeat,
+            GlobalHotkeyConstants.VkP) == true;
+
         if (_viewModel.SelectedDisplay is { } display)
         {
             AttachToDisplay(display.Info);
@@ -156,6 +166,14 @@ public partial class CanvasOverlayWindow : Window
 
     private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
+        if (_globalHotkeyService is not null &&
+            _globalHotkeyService.TryMatchHotkey(msg, wParam, GlobalHotkeyConstants.TogglePointerPenId))
+        {
+            handled = true;
+            Dispatcher.BeginInvoke(() => _viewModel.TogglePointerPenCommand.Execute(null));
+            return nint.Zero;
+        }
+
         if (_displayService is Win32DisplayService win32Display && win32Display.HandleWindowMessage(msg))
         {
             Dispatcher.BeginInvoke(() =>
@@ -1876,6 +1894,12 @@ public partial class CanvasOverlayWindow : Window
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
+        if (_pointerPenHotkeyRegistered && _hwnd != nint.Zero)
+        {
+            _globalHotkeyService?.Unregister(_hwnd, GlobalHotkeyConstants.TogglePointerPenId);
+            _pointerPenHotkeyRegistered = false;
+        }
+
         LaserOverlay.ClearAll();
         _hwndSource?.RemoveHook(WndProc);
         _viewModel.ActiveCanvasRefreshRequested -= OnActiveCanvasRefreshRequested;

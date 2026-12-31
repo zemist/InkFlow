@@ -258,7 +258,7 @@ public partial class App : Application
             // Fall back to compile-time version below.
         }
 
-        return new Version(1, 2, 0, 0);
+        return new Version(1, 2, 1, 0);
     }
 
     private void OnSeafileSessionChanged(object? sender, SeafileSessionChangedEventArgs e)
@@ -296,6 +296,7 @@ public partial class App : Application
         // Platform services (Win32 displays, overlay windowing, classroom infrared touch, DPAPI store, Seafile sync)
         services.AddSingleton<IDisplayService, Win32DisplayService>();
         services.AddSingleton<IOverlayWindowService, Win32OverlayWindowService>();
+        services.AddSingleton<IGlobalHotkeyService, Win32GlobalHotkeyService>();
         services.AddSingleton<ITouchContactClassifier, TouchContactClassifier>();
         services.AddSingleton<IConnectionStore>(_ => new DpapiConnectionStore());
         services.AddSingleton<ISeafileSessionService>(sp =>

@@ -457,6 +457,22 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void TogglePointerPen()
+    {
+        if (IsClickThroughActive)
+        {
+            ActiveTool = ToolKind.Pen;
+            StatusMessage = "已切回画笔（Ctrl+Alt+P 切穿透）";
+        }
+        else
+        {
+            CanvasMode = CanvasMode.DesktopAnnotation;
+            ActiveTool = ToolKind.Pointer;
+            StatusMessage = "已切到穿透，可点击视频/课件（Ctrl+Alt+P 回画笔）";
+        }
+    }
+
+    [RelayCommand]
     private void SelectPen()
     {
         ActiveTool = ToolKind.Pen;

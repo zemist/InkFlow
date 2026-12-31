@@ -49,6 +49,12 @@ public sealed class AppUpdateViewModelTests
         Assert.Equal(@"C:\temp\InkFlow-1.2.0.exe", fakeUpdater.LaunchedStagedPath);
         Assert.True(restartRequested);
         Assert.Equal(100.0, vm.DownloadProgressPercent);
+        Assert.False(vm.IsDownloading);
+
+        // Late or out-of-order progress callbacks after completion must never regress progress or status.
+        fakeUpdater.LastProgress?.Report(40.0);
+        Assert.Equal(100.0, vm.DownloadProgressPercent);
+        Assert.Contains("下载完成", vm.StatusText);
     }
 
     [Fact]
@@ -118,13 +124,16 @@ public sealed class AppUpdateViewModelTests
         public string StagedPath { get; set; } = string.Empty;
         public string? LaunchedStagedPath { get; private set; }
         public Uri? OpenedPageUrl { get; private set; }
+        public IProgress<double>? LastProgress { get; private set; }
 
         public Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(NextResult ?? new UpdateCheckResult(UpdateCheckStatus.UpToDate, CurrentVersion, null, "已是最新"));
 
         public Task<string> DownloadUpdateAsync(ReleaseUpdateInfo release, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
         {
+            LastProgress = progress;
             progress?.Report(50.0);
+            progress?.Report(30.0); // Out-of-order regression attempt should be ignored
             progress?.Report(100.0);
             return Task.FromResult(StagedPath);
         }

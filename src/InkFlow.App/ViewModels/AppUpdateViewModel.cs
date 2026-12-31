@@ -123,12 +123,18 @@ public sealed partial class AppUpdateViewModel : ObservableObject
         DownloadProgressPercent = 0;
         StatusText = $"正在下载 {release.TagName}…";
 
-        var progress = new Progress<double>(percent =>
+        var progress = new DirectProgress(percent =>
         {
             PostToUi(() =>
             {
-                DownloadProgressPercent = percent;
-                StatusText = $"正在下载 {release.TagName}（{percent:F0}%）…";
+                if (!IsDownloading)
+                {
+                    return;
+                }
+
+                double monotonic = Math.Clamp(percent, DownloadProgressPercent, 100.0);
+                DownloadProgressPercent = monotonic;
+                StatusText = $"正在下载 {release.TagName}（{monotonic:F0}%）…";
             });
         });
 
@@ -138,6 +144,7 @@ public sealed partial class AppUpdateViewModel : ObservableObject
             PostToUi(() =>
             {
                 DownloadProgressPercent = 100;
+                IsDownloading = false;
                 StatusText = "下载完成，正在准备替换并重启 InkFlow…";
                 _updater.LaunchInPlaceUpdateScript(stagedPath);
                 RestartForUpdateRequested?.Invoke(this, EventArgs.Empty);
@@ -184,5 +191,10 @@ public sealed partial class AppUpdateViewModel : ObservableObject
         }
 
         _syncContext.Post(_ => action(), null);
+    }
+
+    private sealed class DirectProgress(Action<double> onReport) : IProgress<double>
+    {
+        public void Report(double value) => onReport(value);
     }
 }

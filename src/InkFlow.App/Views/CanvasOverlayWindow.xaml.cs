@@ -41,7 +41,9 @@ public partial class CanvasOverlayWindow : Window
 
     private nint _hwnd;
     private HwndSource? _hwndSource;
-    private bool _isSyncingFromSession;
+    private readonly IncrementalStrokeSynchronizer _strokeSync;
+    private Guid? _syncedImagesPageId;
+    private long _syncedImagesVersion = -1;
     private bool _pendingEraserCommit;
     private bool _isPalmEraseOverride;
     private int? _activePalmTouchId;
@@ -76,7 +78,6 @@ public partial class CanvasOverlayWindow : Window
     private bool _isLassoSelecting;
     private bool _isDraggingSelection;
     private Point _selectionDragStart;
-    private IReadOnlyList<StrokeData>? _selectionOriginalPageStrokes;
     private IReadOnlyList<StrokeData>? _selectionOriginalSelected;
     private StrokeBounds _selectionOriginalBounds;
     private string? _activeResizeHandle;
@@ -117,6 +118,7 @@ public partial class CanvasOverlayWindow : Window
         _globalHotkeyService = globalHotkeyService;
 
         InitializeComponent();
+        _strokeSync = new IncrementalStrokeSynchronizer(MainInkCanvas);
         DataContext = _viewModel;
 
         _viewModel.ActiveCanvasRefreshRequested += OnActiveCanvasRefreshRequested;
@@ -161,7 +163,7 @@ public partial class CanvasOverlayWindow : Window
             AttachToDisplay(display.Info);
         }
 
-        ApplyViewModelState();
+        ApplyViewModelState(CanvasRefreshScope.All);
     }
 
     private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
@@ -210,38 +212,66 @@ public partial class CanvasOverlayWindow : Window
         ViewportTranslateTransform.Y = 0.0;
     }
 
-    private void OnActiveCanvasRefreshRequested(object? sender, EventArgs e)
+    private void OnActiveCanvasRefreshRequested(object? sender, CanvasRefreshScope scope)
     {
-        ApplyViewModelState();
+        ApplyViewModelState(scope);
     }
 
-    private void ApplyViewModelState()
+    private void ApplyViewModelState(CanvasRefreshScope scope)
     {
-        if (!_viewModel.IsWhiteboardMode || !_viewModel.TwoFingerPanEnabled)
+        if ((scope & CanvasRefreshScope.ToolAndStyle) != 0)
         {
-            ResetTwoFingerPan(restoreEditingMode: false);
+            if (!_viewModel.IsWhiteboardMode || !_viewModel.TwoFingerPanEnabled)
+            {
+                ResetTwoFingerPan(restoreEditingMode: false);
+            }
+
+            if (_viewModel.ActiveTool != ToolKind.LaserPointer)
+            {
+                LaserOverlay.ClearAll();
+            }
+            else
+            {
+                LaserOverlay.ConfigureStyle(GetLaserMediaColor(), _viewModel.LaserThickness);
+            }
         }
 
-        if (_viewModel.ActiveTool != ToolKind.Select && (_selectedStrokeIds.Count > 0 || _selectedImageId.HasValue))
+        if ((scope & CanvasRefreshScope.Selection) != 0 &&
+            _viewModel.ActiveTool != ToolKind.Select &&
+            (_selectedStrokeIds.Count > 0 || _selectedImageId.HasValue))
         {
             ClearSelectionVisual();
         }
 
-        if (_viewModel.ActiveTool != ToolKind.LaserPointer)
+        if ((scope & CanvasRefreshScope.Strokes) != 0)
         {
-            LaserOverlay.ClearAll();
-        }
-        else
-        {
-            LaserOverlay.ConfigureStyle(GetLaserMediaColor(), _viewModel.LaserThickness);
+            SyncStrokesFromSession();
         }
 
-        SyncStrokesFromSession();
-        SyncImagesFromSession();
-        ApplyBackgroundAndClickThrough();
-        ApplyViewportTransform();
-        ApplyEditingModeAndStyle();
-        RefreshSelectionVisualFromSession();
+        if ((scope & CanvasRefreshScope.Images) != 0)
+        {
+            SyncImagesFromSession();
+        }
+
+        if ((scope & CanvasRefreshScope.Background) != 0)
+        {
+            ApplyBackgroundAndClickThrough();
+        }
+
+        if ((scope & CanvasRefreshScope.Viewport) != 0)
+        {
+            ApplyViewportTransform();
+        }
+
+        if ((scope & CanvasRefreshScope.ToolAndStyle) != 0)
+        {
+            ApplyEditingModeAndStyle();
+        }
+
+        if ((scope & CanvasRefreshScope.Selection) != 0)
+        {
+            RefreshSelectionVisualFromSession();
+        }
     }
 
     private void ApplyViewportTransform()
@@ -263,21 +293,20 @@ public partial class CanvasOverlayWindow : Window
 
     private void SyncStrokesFromSession()
     {
-        _isSyncingFromSession = true;
-        try
-        {
-            var strokes = _viewModel.ActiveSession.CurrentPage.Strokes;
-            MainInkCanvas.Strokes = WpfStrokeMapper.ToStrokeCollection(strokes);
-        }
-        finally
-        {
-            _isSyncingFromSession = false;
-        }
+        _strokeSync.Reconcile(_viewModel.ActiveSession.CurrentPage);
     }
 
     private void SyncImagesFromSession()
     {
-        BoardImageLayer.SetImages(_viewModel.ActiveSession.CurrentPage.Images);
+        var page = _viewModel.ActiveSession.CurrentPage;
+        if (_syncedImagesPageId == page.Id && _syncedImagesVersion == page.ImagesVersion)
+        {
+            return;
+        }
+
+        BoardImageLayer.SetImages(page.Images);
+        _syncedImagesPageId = page.Id;
+        _syncedImagesVersion = page.ImagesVersion;
     }
 
     private (double CenterX, double CenterY, double ViewportWidthDip, double ViewportHeightDip) GetCurrentViewportInfo()
@@ -418,22 +447,22 @@ public partial class CanvasOverlayWindow : Window
     {
         if (_suppressCollectedStrokeDuringTwoFingerPan)
         {
-            MainInkCanvas.Strokes.Remove(e.Stroke);
+            _strokeSync.RemoveUntrackedStroke(e.Stroke);
             return;
         }
 
-        if (_isSyncingFromSession)
+        if (_strokeSync.IsSyncing)
         {
             return;
         }
 
-        var strokeData = WpfStrokeMapper.FromWpfStroke(e.Stroke);
-        _viewModel.ActiveSession.AddStroke(strokeData);
+        var page = _viewModel.ActiveSession.CurrentPage;
+        _strokeSync.CommitCollectedStroke(e.Stroke, page, strokeData => _viewModel.ActiveSession.AddStroke(strokeData));
     }
 
     private void OnMainInkCanvasStrokeErased(object sender, RoutedEventArgs e)
     {
-        if (_isSyncingFromSession)
+        if (_strokeSync.IsSyncing)
         {
             return;
         }
@@ -443,14 +472,23 @@ public partial class CanvasOverlayWindow : Window
 
     private void FlushPendingEraserCommit()
     {
-        if (!_pendingEraserCommit || _isSyncingFromSession)
+        if ((!_pendingEraserCommit && !_strokeSync.HasPendingErase) || _strokeSync.IsSyncing)
         {
             return;
         }
 
         _pendingEraserCommit = false;
-        var updated = WpfStrokeMapper.FromStrokeCollection(MainInkCanvas.Strokes);
-        _viewModel.ActiveSession.ReplaceCurrentPageStrokes(updated, "擦除笔迹");
+        var page = _viewModel.ActiveSession.CurrentPage;
+        if (!_strokeSync.FlushPendingErase(
+                page,
+                (removedIds, addedStrokes) => _viewModel.ActiveSession.ApplyStrokeDelta(removedIds, addedStrokes, "擦除笔迹")))
+        {
+            if (MainInkCanvas.Strokes.Count != page.Strokes.Count)
+            {
+                var updated = WpfStrokeMapper.FromStrokeCollection(MainInkCanvas.Strokes);
+                _viewModel.ActiveSession.ReplaceCurrentPageStrokes(updated, "擦除笔迹");
+            }
+        }
     }
 
     private void OnCanvasPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -1184,7 +1222,6 @@ public partial class CanvasOverlayWindow : Window
 
         _isDraggingSelection = true;
         _selectionDragStart = e.GetPosition(MainInkCanvas);
-        _selectionOriginalPageStrokes = _viewModel.ActiveSession.CurrentPage.Strokes.ToList();
         _selectionOriginalSelected = selected;
         _selectionOriginalBounds = StrokeTransformService.ComputeBounds(selected);
         SelectionActionBar.Visibility = Visibility.Collapsed;
@@ -1226,7 +1263,7 @@ public partial class CanvasOverlayWindow : Window
             return;
         }
 
-        if (_selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
+        if (_selectionOriginalSelected is null)
         {
             return;
         }
@@ -1278,7 +1315,7 @@ public partial class CanvasOverlayWindow : Window
             return;
         }
 
-        if (_selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
+        if (_selectionOriginalSelected is null)
         {
             return;
         }
@@ -1297,10 +1334,14 @@ public partial class CanvasOverlayWindow : Window
         }
         else
         {
+            if (_strokeSync.HasUncommittedPreview)
+            {
+                _strokeSync.Reconcile(_viewModel.ActiveSession.CurrentPage);
+            }
+
             RefreshSelectionVisualFromSession();
         }
 
-        _selectionOriginalPageStrokes = null;
         _selectionOriginalSelected = null;
         e.Handled = true;
     }
@@ -1335,7 +1376,6 @@ public partial class CanvasOverlayWindow : Window
 
         _activeResizeHandle = handle;
         _selectionDragStart = e.GetPosition(MainInkCanvas);
-        _selectionOriginalPageStrokes = _viewModel.ActiveSession.CurrentPage.Strokes.ToList();
         _selectionOriginalSelected = selected;
         _selectionOriginalBounds = StrokeTransformService.ComputeBounds(selected);
         SelectionActionBar.Visibility = Visibility.Collapsed;
@@ -1432,7 +1472,6 @@ public partial class CanvasOverlayWindow : Window
 
         var scaled = ComputeScaledSelection(e.GetPosition(MainInkCanvas), handle);
         CommitSelectionReplacement(scaled, "缩放选中笔迹");
-        _selectionOriginalPageStrokes = null;
         _selectionOriginalSelected = null;
         e.Handled = true;
     }
@@ -1474,7 +1513,6 @@ public partial class CanvasOverlayWindow : Window
         }
 
         _isRotatingSelection = true;
-        _selectionOriginalPageStrokes = _viewModel.ActiveSession.CurrentPage.Strokes.ToList();
         _selectionOriginalSelected = selected;
         _selectionOriginalBounds = bounds;
         _rotationCenter = new StrokePoint(bounds.CenterX, bounds.CenterY);
@@ -1534,23 +1572,14 @@ public partial class CanvasOverlayWindow : Window
             return;
         }
 
-        if (_selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
+        if (_selectionOriginalSelected is null)
         {
             return;
         }
 
         var rotated = StrokeTransformService.Rotate(_selectionOriginalSelected, _rotationCenter, angle, preserveIds: true);
-        var merged = MergeStrokeReplacements(_selectionOriginalPageStrokes, rotated);
-        _isSyncingFromSession = true;
-        try
-        {
-            MainInkCanvas.Strokes = WpfStrokeMapper.ToStrokeCollection(merged);
-            RenderSelectionHalo(rotated);
-        }
-        finally
-        {
-            _isSyncingFromSession = false;
-        }
+        _strokeSync.PreviewUpdateStrokes(rotated);
+        RenderSelectionHalo(rotated);
 
         // Smoothly spin the dashed frame and handles around the exact selection center
         SelectionFrameRotateTransform.Angle = angle;
@@ -1591,7 +1620,7 @@ public partial class CanvasOverlayWindow : Window
             return;
         }
 
-        if (_selectionOriginalPageStrokes is null || _selectionOriginalSelected is null)
+        if (_selectionOriginalSelected is null)
         {
             return;
         }
@@ -1609,10 +1638,14 @@ public partial class CanvasOverlayWindow : Window
         }
         else
         {
+            if (_strokeSync.HasUncommittedPreview)
+            {
+                _strokeSync.Reconcile(_viewModel.ActiveSession.CurrentPage);
+            }
+
             RefreshSelectionVisualFromSession();
         }
 
-        _selectionOriginalPageStrokes = null;
         _selectionOriginalSelected = null;
         e.Handled = true;
     }
@@ -1673,22 +1706,8 @@ public partial class CanvasOverlayWindow : Window
 
     private void PreviewTransformedSelection(IReadOnlyList<StrokeData> transformed)
     {
-        if (_selectionOriginalPageStrokes is null)
-        {
-            return;
-        }
-
-        var merged = MergeStrokeReplacements(_selectionOriginalPageStrokes, transformed);
-        _isSyncingFromSession = true;
-        try
-        {
-            MainInkCanvas.Strokes = WpfStrokeMapper.ToStrokeCollection(merged);
-            RenderSelectionHalo(transformed);
-        }
-        finally
-        {
-            _isSyncingFromSession = false;
-        }
+        _strokeSync.PreviewUpdateStrokes(transformed);
+        RenderSelectionHalo(transformed);
 
         var b = StrokeTransformService.ComputeBounds(transformed);
         if (!b.IsEmpty)
@@ -1699,30 +1718,12 @@ public partial class CanvasOverlayWindow : Window
 
     private void CommitSelectionReplacement(IReadOnlyList<StrokeData> transformed, string description)
     {
-        var baseList = _selectionOriginalPageStrokes ?? _viewModel.ActiveSession.CurrentPage.Strokes;
-        var merged = MergeStrokeReplacements(baseList, transformed);
-        _viewModel.ActiveSession.ReplaceCurrentPageStrokes(merged, description);
+        var page = _viewModel.ActiveSession.CurrentPage;
+        _strokeSync.CommitUpdatedStrokes(
+            transformed,
+            page,
+            updated => _viewModel.ActiveSession.UpdateStrokes(updated, description));
         RefreshSelectionVisualFromSession();
-    }
-
-    private static IReadOnlyList<StrokeData> MergeStrokeReplacements(
-        IReadOnlyList<StrokeData> originalPage,
-        IReadOnlyList<StrokeData> replacements)
-    {
-        // Defensive against duplicate IDs (e.g., from legacy documents or split strokes).
-        var map = new Dictionary<Guid, StrokeData>(replacements.Count);
-        foreach (var r in replacements)
-        {
-            map[r.Id] = r;
-        }
-
-        var merged = new List<StrokeData>(originalPage.Count);
-        foreach (var stroke in originalPage)
-        {
-            merged.Add(map.TryGetValue(stroke.Id, out var updated) ? updated : stroke);
-        }
-
-        return merged;
     }
 
     private void OnSelectionFlipHClick(object sender, RoutedEventArgs e)
@@ -1732,9 +1733,7 @@ public partial class CanvasOverlayWindow : Window
 
         var b = StrokeTransformService.ComputeBounds(selected);
         var flipped = StrokeTransformService.FlipHorizontal(selected, b.CenterX, preserveIds: true);
-        _selectionOriginalPageStrokes = _viewModel.ActiveSession.CurrentPage.Strokes.ToList();
         CommitSelectionReplacement(flipped, "水平翻转笔迹");
-        _selectionOriginalPageStrokes = null;
     }
 
     private void OnSelectionFlipVClick(object sender, RoutedEventArgs e)
@@ -1744,9 +1743,7 @@ public partial class CanvasOverlayWindow : Window
 
         var b = StrokeTransformService.ComputeBounds(selected);
         var flipped = StrokeTransformService.FlipVertical(selected, b.CenterY, preserveIds: true);
-        _selectionOriginalPageStrokes = _viewModel.ActiveSession.CurrentPage.Strokes.ToList();
         CommitSelectionReplacement(flipped, "垂直翻转笔迹");
-        _selectionOriginalPageStrokes = null;
     }
 
     private void OnSelectionDuplicateClick(object sender, RoutedEventArgs e)
@@ -1901,6 +1898,7 @@ public partial class CanvasOverlayWindow : Window
         }
 
         LaserOverlay.ClearAll();
+        _strokeSync.Dispose();
         _hwndSource?.RemoveHook(WndProc);
         _viewModel.ActiveCanvasRefreshRequested -= OnActiveCanvasRefreshRequested;
         _viewModel.PresentationPageChanging -= OnPresentationPageChanging;

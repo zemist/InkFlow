@@ -259,7 +259,7 @@ public partial class App : Application
             // Fall back to compile-time version below.
         }
 
-        return new Version(1, 2, 1, 0);
+        return new Version(1, 3, 0, 0);
     }
 
     private void OnSeafileSessionChanged(object? sender, SeafileSessionChangedEventArgs e)

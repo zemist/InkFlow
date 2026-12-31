@@ -116,7 +116,7 @@ public sealed partial class MainViewModel
             if (visibleChange)
             {
                 SyncSessionProperties();
-                ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+                RequestCanvasRefresh(CanvasRefreshScope.All);
             }
             OnPropertyChanged(nameof(PresentationSlide));
             OnPropertyChanged(nameof(IsPresentationCanvas));

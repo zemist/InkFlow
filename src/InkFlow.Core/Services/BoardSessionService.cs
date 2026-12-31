@@ -57,9 +57,9 @@ public sealed class BoardSessionService : IBoardSessionService
 
         var targetIds = strokeIds as IReadOnlySet<Guid> ?? new HashSet<Guid>(strokeIds);
         var hasMatch = false;
-        foreach (var stroke in CurrentPage.Strokes)
+        foreach (var id in targetIds)
         {
-            if (targetIds.Contains(stroke.Id))
+            if (CurrentPage.ContainsStroke(id))
             {
                 hasMatch = true;
                 break;
@@ -72,6 +72,74 @@ public sealed class BoardSessionService : IBoardSessionService
         }
 
         var command = new RemoveStrokesCommand(CurrentPage, targetIds, description);
+        GetCurrentStack().Execute(command);
+        TouchAndNotifyContentChanged();
+    }
+
+    public void UpdateStrokes(IReadOnlyList<StrokeData> updatedStrokes, string description = "Edit strokes")
+    {
+        ArgumentNullException.ThrowIfNull(updatedStrokes);
+        if (updatedStrokes.Count == 0)
+        {
+            return;
+        }
+
+        var hasMatch = false;
+        foreach (var stroke in updatedStrokes)
+        {
+            ArgumentNullException.ThrowIfNull(stroke);
+            if (CurrentPage.ContainsStroke(stroke.Id))
+            {
+                hasMatch = true;
+                break;
+            }
+        }
+
+        if (!hasMatch)
+        {
+            return;
+        }
+
+        var command = new UpdateStrokesCommand(CurrentPage, updatedStrokes, description);
+        GetCurrentStack().Execute(command);
+        TouchAndNotifyContentChanged();
+    }
+
+    public void ApplyStrokeDelta(
+        IReadOnlyCollection<Guid> removedStrokeIds,
+        IReadOnlyList<StrokeData> addedStrokes,
+        string description = "Edit strokes")
+    {
+        ArgumentNullException.ThrowIfNull(removedStrokeIds);
+        ArgumentNullException.ThrowIfNull(addedStrokes);
+
+        var hasRemoved = false;
+        foreach (var id in removedStrokeIds)
+        {
+            if (CurrentPage.ContainsStroke(id))
+            {
+                hasRemoved = true;
+                break;
+            }
+        }
+
+        var hasAdded = false;
+        foreach (var stroke in addedStrokes)
+        {
+            ArgumentNullException.ThrowIfNull(stroke);
+            if (!CurrentPage.ContainsStroke(stroke.Id) || removedStrokeIds.Contains(stroke.Id))
+            {
+                hasAdded = true;
+                break;
+            }
+        }
+
+        if (!hasRemoved && !hasAdded)
+        {
+            return;
+        }
+
+        var command = new EditStrokesDeltaCommand(CurrentPage, removedStrokeIds, addedStrokes, description);
         GetCurrentStack().Execute(command);
         TouchAndNotifyContentChanged();
     }

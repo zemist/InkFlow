@@ -98,8 +98,12 @@ public partial class CanvasOverlayWindow
         _isDraggingSelection = false;
         _isRotatingSelection = false;
         _activeResizeHandle = null;
-        _selectionOriginalPageStrokes = null;
         _selectionOriginalSelected = null;
+        if (_strokeSync.HasUncommittedPreview)
+        {
+            _strokeSync.Reconcile(_viewModel.ActiveSession.CurrentPage);
+        }
+
         ClearSelectionVisual();
     }
 }

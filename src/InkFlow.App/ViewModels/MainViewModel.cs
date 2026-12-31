@@ -37,6 +37,19 @@ public enum PinnedPanelKind
     Eraser
 }
 
+[Flags]
+public enum CanvasRefreshScope
+{
+    None = 0,
+    ToolAndStyle = 1 << 0,
+    Background = 1 << 1,
+    Viewport = 1 << 2,
+    Strokes = 1 << 3,
+    Images = 1 << 4,
+    Selection = 1 << 5,
+    All = ToolAndStyle | Background | Viewport | Strokes | Images | Selection
+}
+
 public sealed partial class MainViewModel : ObservableObject
 {
     private readonly IBoardSessionService _whiteboardSession;
@@ -253,7 +266,7 @@ public sealed partial class MainViewModel : ObservableObject
     public string ZoomLabel => $"{Math.Round(ViewportZoom * 100)}%";
     public string EraserModeLabel => UseStrokeEraser ? "笔迹擦" : "范围擦";
 
-    public event EventHandler? ActiveCanvasRefreshRequested;
+    public event EventHandler<CanvasRefreshScope>? ActiveCanvasRefreshRequested;
     public event EventHandler<DisplayInfo>? TargetDisplayChanged;
     public event EventHandler<string>? ExportPngRequested;
     public event EventHandler<PinnedPanelKind>? TogglePinPanelRequested;
@@ -293,6 +306,14 @@ public sealed partial class MainViewModel : ObservableObject
         return created;
     }
 
+    private void RequestCanvasRefresh(CanvasRefreshScope scope)
+    {
+        if (scope != CanvasRefreshScope.None)
+        {
+            ActiveCanvasRefreshRequested?.Invoke(this, scope);
+        }
+    }
+
     partial void OnCanvasModeChanged(CanvasMode value)
     {
         if (value == CanvasMode.Whiteboard && ActiveTool == ToolKind.Pointer)
@@ -305,7 +326,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         SyncSessionProperties();
-        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        RequestCanvasRefresh(CanvasRefreshScope.All);
     }
 
     partial void OnActiveToolChanged(ToolKind value)
@@ -319,7 +340,7 @@ public sealed partial class MainViewModel : ObservableObject
             CanvasMode = CanvasMode.Whiteboard;
         }
 
-        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        RequestCanvasRefresh(CanvasRefreshScope.ToolAndStyle | CanvasRefreshScope.Background | CanvasRefreshScope.Selection);
     }
 
     partial void OnPenColorChanged(ColorRgba value)
@@ -330,13 +351,13 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         SavePreferences();
-        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        RequestCanvasRefresh(CanvasRefreshScope.ToolAndStyle);
     }
 
     partial void OnLaserColorChanged(ColorRgba value)
     {
         SavePreferences();
-        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        RequestCanvasRefresh(CanvasRefreshScope.ToolAndStyle);
     }
 
     partial void OnLaserHoldSecondsChanged(double value)
@@ -347,18 +368,19 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnLaserThicknessChanged(double value)
     {
         SavePreferences();
+        RequestCanvasRefresh(CanvasRefreshScope.ToolAndStyle);
     }
 
     partial void OnPenThicknessChanged(double value)
     {
         SavePreferences();
-        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        RequestCanvasRefresh(CanvasRefreshScope.ToolAndStyle);
     }
 
     partial void OnHighlighterThicknessChanged(double value)
     {
         SavePreferences();
-        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        RequestCanvasRefresh(CanvasRefreshScope.ToolAndStyle);
     }
 
     partial void OnShapeAlignmentEnabledChanged(bool value)
@@ -371,7 +393,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         SavePreferences();
         StatusMessage = value ? "双指拖动白板：已开启" : "双指拖动白板：已关闭";
-        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        RequestCanvasRefresh(CanvasRefreshScope.ToolAndStyle);
     }
 
     partial void OnShowPanToolbarButtonChanged(bool value)
@@ -393,19 +415,19 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         SavePreferences();
-        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        RequestCanvasRefresh(CanvasRefreshScope.ToolAndStyle);
     }
 
     partial void OnEraserDiameterDipChanged(double value)
     {
         SavePreferences();
-        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        RequestCanvasRefresh(CanvasRefreshScope.ToolAndStyle);
     }
 
     partial void OnViewportZoomChanged(double value)
     {
         OnPropertyChanged(nameof(ZoomLabel));
-        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        RequestCanvasRefresh(CanvasRefreshScope.Viewport);
     }
 
     partial void OnSelectedDisplayChanged(DisplayOptionItem? value)
@@ -568,7 +590,7 @@ public sealed partial class MainViewModel : ObservableObject
         _whiteboardSession.SetCurrentPageBackground(background);
         SavePreferences();
         OnPropertyChanged(nameof(ActiveBackground));
-        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        RequestCanvasRefresh(CanvasRefreshScope.Background);
     }
 
     [RelayCommand]
@@ -582,7 +604,7 @@ public sealed partial class MainViewModel : ObservableObject
         _whiteboardSession.SetCurrentPagePaperPattern(pattern);
         SavePreferences();
         OnPropertyChanged(nameof(ActivePaperPattern));
-        ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        RequestCanvasRefresh(CanvasRefreshScope.Background);
     }
 
     [RelayCommand]
@@ -971,7 +993,11 @@ public sealed partial class MainViewModel : ObservableObject
         SyncSessionProperties();
         if (ReferenceEquals(sender, ActiveSession))
         {
-            ActiveCanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+            RequestCanvasRefresh(
+                CanvasRefreshScope.Strokes |
+                CanvasRefreshScope.Images |
+                CanvasRefreshScope.Background |
+                CanvasRefreshScope.Selection);
         }
     }
 
@@ -988,22 +1014,41 @@ public sealed partial class MainViewModel : ObservableObject
         CanUndo = session.CanUndo;
         CanRedo = session.CanRedo;
 
-        PageSummaries.Clear();
-        for (int i = 0; i < _whiteboardSession.Document.Pages.Count; i++)
+        var pages = _whiteboardSession.Document.Pages;
+        if (PageSummaries.Count != pages.Count)
         {
-            var page = _whiteboardSession.Document.Pages[i];
-            var detail = page.Images.Count > 0
-                ? $"{page.Strokes.Count} 笔 · {page.Images.Count} 图 · {FormatPatternName(page.PaperPattern)}"
-                : $"{page.Strokes.Count} 笔 · {FormatPatternName(page.PaperPattern)}";
-            PageSummaries.Add(new PageSummaryItem(
-                i,
-                $"第 {i + 1} 页",
-                detail,
-                i == _whiteboardSession.CurrentPageIndex));
+            PageSummaries.Clear();
+            for (int i = 0; i < pages.Count; i++)
+            {
+                PageSummaries.Add(BuildPageSummary(pages[i], i));
+            }
+        }
+        else
+        {
+            for (int i = 0; i < pages.Count; i++)
+            {
+                var updated = BuildPageSummary(pages[i], i);
+                if (PageSummaries[i] != updated)
+                {
+                    PageSummaries[i] = updated;
+                }
+            }
         }
 
         OnPropertyChanged(nameof(ActiveBackground));
         OnPropertyChanged(nameof(ActivePaperPattern));
+    }
+
+    private PageSummaryItem BuildPageSummary(BoardPage page, int index)
+    {
+        var detail = page.Images.Count > 0
+            ? $"{page.Strokes.Count} 笔 · {page.Images.Count} 图 · {FormatPatternName(page.PaperPattern)}"
+            : $"{page.Strokes.Count} 笔 · {FormatPatternName(page.PaperPattern)}";
+        return new PageSummaryItem(
+            index,
+            $"第 {index + 1} 页",
+            detail,
+            index == _whiteboardSession.CurrentPageIndex);
     }
 
     private static string FormatPatternName(BoardPaperPattern pattern) => pattern switch

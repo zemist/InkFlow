@@ -83,6 +83,12 @@ public static class WpfStrokeMapper
         return new StrokeData(id, points, style, TryGetSourceShape(stroke));
     }
 
+    public static void SetStrokeId(Stroke stroke, Guid id)
+    {
+        ArgumentNullException.ThrowIfNull(stroke);
+        stroke.AddPropertyData(StrokeIdPropertyGuid, id.ToString("D"));
+    }
+
     public static Guid? TryGetStrokeId(Stroke stroke)
     {
         if (stroke.ContainsPropertyData(StrokeIdPropertyGuid) &&

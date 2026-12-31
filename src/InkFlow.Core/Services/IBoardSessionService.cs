@@ -14,6 +14,11 @@ public interface IBoardSessionService
     void AddStroke(StrokeData stroke);
     void AddStrokes(IReadOnlyList<StrokeData> strokes, string description = "Add strokes");
     void RemoveStrokes(IReadOnlyCollection<Guid> strokeIds, string description = "Remove strokes");
+    void UpdateStrokes(IReadOnlyList<StrokeData> updatedStrokes, string description = "Edit strokes");
+    void ApplyStrokeDelta(
+        IReadOnlyCollection<Guid> removedStrokeIds,
+        IReadOnlyList<StrokeData> addedStrokes,
+        string description = "Edit strokes");
     void ReplaceCurrentPageStrokes(IReadOnlyList<StrokeData> newStrokes, string description = "Edit strokes");
     void AddImage(BoardImageItem image, string description = "Add image");
     void UpdateImageTransform(

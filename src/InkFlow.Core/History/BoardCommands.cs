@@ -31,15 +31,9 @@ public sealed class AddStrokesCommand : IUndoableCommand
     {
         _addedStrokeIds.Clear();
 
-        var existingIds = new HashSet<Guid>(_page.Strokes.Count);
-        foreach (var existing in _page.Strokes)
-        {
-            existingIds.Add(existing.Id);
-        }
-
         foreach (var stroke in _strokes)
         {
-            if (existingIds.Add(stroke.Id))
+            if (!_page.ContainsStroke(stroke.Id))
             {
                 _page.AddStroke(stroke);
                 _addedStrokeIds.Add(stroke.Id);
@@ -116,6 +110,157 @@ public sealed class RemoveStrokesCommand : IUndoableCommand
         }
 
         _page.ReplaceAllStrokes(restored);
+    }
+}
+
+public sealed class UpdateStrokesCommand : IUndoableCommand
+{
+    private readonly BoardPage _page;
+    private readonly IReadOnlyList<StrokeData> _requestedUpdates;
+    private readonly List<StrokeData> _before = [];
+    private readonly List<StrokeData> _after = [];
+    private bool _hasCaptured;
+
+    public UpdateStrokesCommand(BoardPage page, IEnumerable<StrokeData> updatedStrokes, string? description = null)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(updatedStrokes);
+
+        var snapshot = new List<StrokeData>();
+        foreach (var stroke in updatedStrokes)
+        {
+            ArgumentNullException.ThrowIfNull(stroke);
+            snapshot.Add(stroke);
+        }
+
+        _page = page;
+        _requestedUpdates = snapshot;
+        Description = description ?? "Update strokes";
+    }
+
+    public string Description { get; }
+
+    public void Execute()
+    {
+        if (!_hasCaptured)
+        {
+            _before.Clear();
+            _after.Clear();
+
+            var updatesById = new Dictionary<Guid, StrokeData>(_requestedUpdates.Count);
+            foreach (var stroke in _requestedUpdates)
+            {
+                updatesById[stroke.Id] = stroke;
+            }
+
+            foreach (var existing in _page.Strokes)
+            {
+                if (updatesById.TryGetValue(existing.Id, out var updated))
+                {
+                    _before.Add(existing);
+                    _after.Add(updated);
+                }
+            }
+
+            _hasCaptured = true;
+        }
+
+        foreach (var stroke in _after)
+        {
+            _page.UpdateStroke(stroke);
+        }
+    }
+
+    public void Undo()
+    {
+        foreach (var stroke in _before)
+        {
+            _page.UpdateStroke(stroke);
+        }
+    }
+}
+
+public sealed class EditStrokesDeltaCommand : IUndoableCommand
+{
+    private readonly BoardPage _page;
+    private readonly HashSet<Guid> _removedIds;
+    private readonly IReadOnlyList<StrokeData> _addedStrokes;
+    private readonly List<(int OriginalIndex, StrokeData Stroke)> _removedEntries = [];
+    private readonly List<Guid> _actuallyAddedIds = [];
+    private bool _hasCaptured;
+
+    public EditStrokesDeltaCommand(
+        BoardPage page,
+        IEnumerable<Guid> removedStrokeIds,
+        IEnumerable<StrokeData> addedStrokes,
+        string? description = null)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(removedStrokeIds);
+        ArgumentNullException.ThrowIfNull(addedStrokes);
+
+        var addedSnapshot = new List<StrokeData>();
+        foreach (var stroke in addedStrokes)
+        {
+            ArgumentNullException.ThrowIfNull(stroke);
+            addedSnapshot.Add(stroke);
+        }
+
+        _page = page;
+        _removedIds = [.. removedStrokeIds];
+        _addedStrokes = addedSnapshot;
+        Description = description ?? "Edit strokes";
+    }
+
+    public string Description { get; }
+
+    public void Execute()
+    {
+        if (!_hasCaptured)
+        {
+            _removedEntries.Clear();
+            if (_removedIds.Count > 0)
+            {
+                var strokes = _page.Strokes;
+                for (var i = 0; i < strokes.Count; i++)
+                {
+                    if (_removedIds.Contains(strokes[i].Id))
+                    {
+                        _removedEntries.Add((i, strokes[i]));
+                    }
+                }
+            }
+
+            _hasCaptured = true;
+        }
+
+        for (var i = _removedEntries.Count - 1; i >= 0; i--)
+        {
+            _page.RemoveStroke(_removedEntries[i].Stroke.Id);
+        }
+
+        _actuallyAddedIds.Clear();
+        foreach (var stroke in _addedStrokes)
+        {
+            if (!_page.ContainsStroke(stroke.Id))
+            {
+                _page.AddStroke(stroke);
+                _actuallyAddedIds.Add(stroke.Id);
+            }
+        }
+    }
+
+    public void Undo()
+    {
+        for (var i = _actuallyAddedIds.Count - 1; i >= 0; i--)
+        {
+            _page.RemoveStroke(_actuallyAddedIds[i]);
+        }
+
+        foreach (var (originalIndex, stroke) in _removedEntries)
+        {
+            _page.InsertStroke(originalIndex, stroke);
+        }
     }
 }
 

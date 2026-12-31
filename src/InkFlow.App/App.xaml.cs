@@ -244,7 +244,8 @@ public partial class App : Application
         {
             var processPath = Environment.ProcessPath;
             if (!string.IsNullOrWhiteSpace(processPath) &&
-                processPath.EndsWith("InkFlow.exe", StringComparison.OrdinalIgnoreCase))
+                processPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(System.IO.Path.GetFileName(processPath), "dotnet.exe", StringComparison.OrdinalIgnoreCase))
             {
                 var info = FileVersionInfo.GetVersionInfo(processPath);
                 if (info.FileMajorPart > 0 || info.FileMinorPart > 0 || info.FileBuildPart > 0)

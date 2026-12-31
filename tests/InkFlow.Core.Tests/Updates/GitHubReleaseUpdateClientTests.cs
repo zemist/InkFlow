@@ -45,14 +45,14 @@ public sealed class GitHubReleaseUpdateClientTests
           "published_at": "2026-12-30T12:00:00Z",
           "assets": [
             {
-              "name": "InkFlow-win-x64-portable.zip",
+              "name": "InkFlow-v1.2.0-win-x64-portable.zip",
               "size": 70000000,
-              "browser_download_url": "https://github.com/zemist/InkFlow/releases/download/v1.2.0/InkFlow-win-x64-portable.zip"
+              "browser_download_url": "https://github.com/zemist/InkFlow/releases/download/v1.2.0/InkFlow-v1.2.0-win-x64-portable.zip"
             },
             {
-              "name": "InkFlow-win-x64.exe",
+              "name": "InkFlow-v1.2.0-win-x64.exe",
               "size": 72000000,
-              "browser_download_url": "https://github.com/zemist/InkFlow/releases/download/v1.2.0/InkFlow-win-x64.exe"
+              "browser_download_url": "https://github.com/zemist/InkFlow/releases/download/v1.2.0/InkFlow-v1.2.0-win-x64.exe"
             }
           ]
         }
@@ -73,7 +73,7 @@ public sealed class GitHubReleaseUpdateClientTests
         Assert.Equal(UpdateCheckStatus.UpdateAvailable, result.Status);
         Assert.NotNull(result.Release);
         Assert.Equal("v1.2.0", result.Release!.TagName);
-        Assert.Equal("InkFlow-win-x64.exe", result.Release.AssetName);
+        Assert.Equal("InkFlow-v1.2.0-win-x64.exe", result.Release.AssetName);
         Assert.Equal(72000000, result.Release.AssetSizeBytes);
         Assert.Equal("新增手动检查更新功能", result.Release.ReleaseNotes);
     }
